@@ -133,11 +133,33 @@ export async function scanCatalogue({ directory, lyricsDirectory = "", contract 
 /**
  * The catalogue as the station reports it: no paths, no offsets.
  */
+// The lane of a song, as a listener reads it: the topic with its dashes spaced,
+// and the small words left small. A lane is what a song pertains to, and it is
+// the first thing a listener looks for in the catalogue.
+const SMALL_WORDS = new Set(["a", "an", "the", "and", "or", "of", "in", "to", "for", "with", "as", "at", "by", "on", "from"]);
+
+export function laneLabel(topic) {
+  const text = String(topic ?? "").replace(/[-_]+/gu, " ").trim();
+  if (!text) return "";
+  const words = text.split(/\s+/u);
+  return words
+    .map((word, index) => {
+      const lower = word.toLowerCase();
+      if (index > 0 && index < words.length - 1 && SMALL_WORDS.has(lower)) return lower;
+      return word.charAt(0).toUpperCase() + word.slice(1);
+    })
+    .join(" ");
+}
+
 export function publicCatalogue(tracks = []) {
   return tracks.map((track) => ({
     filename: track.filename,
     title: track.title,
     topic: track.topic,
+    // The label is computed here, where the helper lives. The page is a script
+    // in a browser and cannot call a module of this process, so a label the
+    // page needs is one the payload carries.
+    lane: laneLabel(track.topic),
     engine: track.engine,
     durationSeconds: track.durationSeconds,
     lyricSheet: track.lyricSheet ? path.basename(track.lyricSheet) : "",

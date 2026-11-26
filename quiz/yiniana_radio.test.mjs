@@ -14,7 +14,8 @@ import { measureMp3Buffer, parseFrameHeader } from "../program/library/mp3.mjs";
 import { id3v2Size, writeId3Tags } from "../program/library/id3.mjs";
 import { parseTrackName, publicCatalogue, scanCatalogue } from "../program/library/catalogue.mjs";
 import { channelProgrammes, parseChannels } from "../program/library/channels.mjs";
-import { laneLabel, renderStationPage } from "../program/library/page.mjs";
+import { renderStationPage } from "../program/library/page.mjs";
+import { laneLabel } from "../program/library/catalogue.mjs";
 import { contractNames, contractWithOrder, inContract, orderTracks, parseLanes, parseRotation, readLanes, readRotation } from "../program/library/rotation.mjs";
 import { createRadioStation, shuffleTracks } from "../program/library/station.mjs";
 import { createRadioServer, formatHost, publicChannels, stationProgrammes } from "../command/yiniana_radio.mjs";
@@ -306,11 +307,15 @@ test("the catalogue keeps its private details to itself", async () => {
     "durationSeconds",
     "engine",
     "filename",
+    "lane",
     "listenUrl",
     "lyricSheet",
     "title",
     "topic"
   ]);
+  // The page draws the lane on each row, and it cannot compute it: the label
+  // has to be in the payload the station serves.
+  assert.equal(published[0].lane, "Dignity", "the payload carries the lane label");
 });
 
 test("the station plays the catalogue and says what is playing", async () => {

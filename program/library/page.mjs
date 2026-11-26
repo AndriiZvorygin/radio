@@ -21,24 +21,6 @@ function formatDuration(seconds) {
   return `${minutes}:${String(rest).padStart(2, "0")}`;
 }
 
-// The lane of a song, as a listener reads it: the topic with its dashes spaced,
-// and the small words left small. A lane is what a song pertains to, and it is
-// the first thing a listener looks for in the catalogue.
-const SMALL_WORDS = new Set(["a", "an", "the", "and", "or", "of", "in", "to", "for", "with", "as", "at", "by", "on", "from"]);
-
-function laneLabel(topic) {
-  const text = String(topic ?? "").replace(/[-_]+/gu, " ").trim();
-  if (!text) return "";
-  const words = text.split(/\s+/u);
-  return words
-    .map((word, index) => {
-      const lower = word.toLowerCase();
-      if (index > 0 && index < words.length - 1 && SMALL_WORDS.has(lower)) return lower;
-      return word.charAt(0).toUpperCase() + word.slice(1);
-    })
-    .join(" ");
-}
-
 /**
  * The json of the channels, in a block of its own: the closing tag cannot
  * appear in it, so the page cannot be broken by a name.
@@ -600,7 +582,7 @@ ${picker}
       // is only meaningful once you know the teaching it belongs to.
       const lane = document.createElement("span");
       lane.className = "lane";
-      lane.textContent = laneLabel(track.topic);
+      lane.textContent = track.lane || track.topic || "";
       item.append(lane);
       const meta = document.createElement("span");
       meta.className = "meta";
@@ -651,4 +633,4 @@ ${picker}
 `;
 }
 
-export { formatDuration, laneLabel };
+export { formatDuration };
