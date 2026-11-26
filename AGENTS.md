@@ -177,19 +177,26 @@ station, that song predates the naming and should be given a name (see §6).
 alignment first, then the placement of sheet lines on heard words, then an
 even spread. The raw ASR is never shown to a listener.
 
-### One style per channel, or one style per song
+### One style per song, starting from the channel's voice
 
-By default a channel carries **one style for every song it sings** — the line in
-`radio/channels.txt`. That is the base style, and it is the house's voice.
-
-An experiment makes the style **per song**: `program/library/style.mjs` and
+This is the station's voice: a channel keeps **one style it sings in**, and each
+song is allowed to move within it. `program/library/style.mjs` and
 `module/radio_song_style.pya` ask the mind for a style, given the song's own
 sheet and the channel's base style as the starting position. The mind is told to
 keep the voice and the production and to let the song's images choose the mood
-and instruments. It is off by default and turned on by one config fact:
+and instruments.
+
+The base style is the channel's line in `radio/channels.txt`. A channel that
+says `-` instead — the day channel does — carries the style the workflow already
+sings in, and `program/library/workflow_style.mjs` reads it out of the workflow
+file (`music/<backend>/<workflow>.json`). So the day songs start from the
+electroclash caption and the night songs from the Mennonite hymn, and neither
+starts from nothing: an empty base is an invitation to invent a new singer.
+
+It is on by default and turned off by one config fact:
 
 ```
-exists su name radio producer style from mind ob bool truth be default ya
+exists su name radio producer song style ob bool truth be default ya
 ```
 
 When it is on, each render records the style it used in the producer's summary

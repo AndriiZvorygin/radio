@@ -516,3 +516,91 @@ test("a song that cannot be named keeps the lane it was made for", async () => {
 
   await fs.rm(root, { recursive: true, force: true });
 });
+
+test("the mind is given the workflow's own style when the channel says '-'", async () => {
+  // The day channel says "-", so its base style lives in the workflow. A mind
+  // that starts from nothing invents a singer; a mind that starts from the
+  // workflow's caption keeps the station's voice and changes only the song.
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "yiniana-producer-"));
+  const radio = await makeStation(root, { lanes: ["dignity"], published: [] });
+  await fs.mkdir(path.join(root, "music", "comfyui"), { recursive: true });
+  await fs.writeFile(
+    path.join(root, "music", "comfyui", "audio_ace_step_1_5_xl_turbo.json"),
+    JSON.stringify({ prompt: { "94": { inputs: { tags: "the day voice of the station" } } } }),
+    "utf8"
+  );
+
+  const seen = [];
+  await produce({
+    repoRoot: root,
+    lanesFile: "radio/topics.txt",
+    channels: channelsOf(),
+    engines: ["ace-step"],
+    workflows: { "ace-step": "audio_ace_step_1_5_xl_turbo" },
+    durations: { "ace-step": 175 },
+    catalogueDirectory: "radio/audio",
+    radioDirectory: radio,
+    seeds: 1,
+    songsPerRun: 1,
+    minRecovery: 10,
+    styleFor: async ({ baseStyle }) => {
+      seen.push(baseStyle);
+      return "a style for this song";
+    },
+    render: async ({ outputPath }) => {
+      await fs.writeFile(outputPath, syntheticMp3());
+      return outputPath;
+    },
+    score: async () => ({ percent: 40, hits: 40, total: 100, transcript: "words" }),
+    measure: async () => 128,
+    name: writeName,
+    publish: async ({ sourcePath, catalogueDirectory, filename }) =>
+      publishSong({ sourcePath, catalogueDirectory, filename })
+  });
+
+  assert.deepEqual(seen, ["the day voice of the station"], "the base is the workflow's caption, not an empty string");
+});
+
+test("a channel that names its style is not overruled by the workflow", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "yiniana-producer-"));
+  // The day channel plays every lane, so its peace song is already made: the
+  // only song left to write is the night one, which is the one this quiz is
+  // about.
+  const radio = await makeStation(root, { lanes: ["peace"], published: ["ace-step-peace.mp3"] });
+  await fs.mkdir(path.join(root, "music", "comfyui"), { recursive: true });
+  await fs.writeFile(
+    path.join(root, "music", "comfyui", "audio_ace_step_1_5_xl_turbo.json"),
+    JSON.stringify({ prompt: { "94": { inputs: { tags: "the workflow voice" } } } }),
+    "utf8"
+  );
+
+  const seen = [];
+  await produce({
+    repoRoot: root,
+    lanesFile: "radio/topics.txt",
+    channels: channelsOf(),
+    engines: ["night"],
+    workflows: { night: "audio_ace_step_1_5_xl_turbo" },
+    durations: { night: 175 },
+    catalogueDirectory: "radio/audio",
+    radioDirectory: radio,
+    seeds: 1,
+    songsPerRun: 1,
+    minRecovery: 10,
+    styleFor: async ({ baseStyle }) => {
+      seen.push(baseStyle);
+      return "a style for this song";
+    },
+    render: async ({ outputPath }) => {
+      await fs.writeFile(outputPath, syntheticMp3());
+      return outputPath;
+    },
+    score: async () => ({ percent: 40, hits: 40, total: 100, transcript: "words" }),
+    measure: async () => 75,
+    name: writeName,
+    publish: async ({ sourcePath, catalogueDirectory, filename }) =>
+      publishSong({ sourcePath, catalogueDirectory, filename })
+  });
+
+  assert.deepEqual(seen, ["plain Mennonite hymn"], "the night channel's own style is the base");
+});

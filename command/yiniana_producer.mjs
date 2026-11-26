@@ -17,6 +17,7 @@ import { resolveConfigBool, resolveConfigMap, resolveConfigMapNum, resolveConfig
 import { channelLanes, channelProgrammes, parseChannels, readChannels } from "../program/library/channels.mjs";
 import { countSheetWords, songLength } from "../program/library/length.mjs";
 import { styleRequest } from "../program/library/style.mjs";
+import { baseStyleFor } from "../program/library/workflow_style.mjs";
 import { parseLanes } from "../program/library/rotation.mjs";
 import { keepFile, wordPathsFor } from "../program/library/ticker.mjs";
 import { measureTempo } from "../program/library/tempo.mjs";
@@ -50,6 +51,19 @@ const DEFAULT_HOUSEKEEPER_URL = "http://localhost:18886";
  */
 export function pickSeed(random = Math.random) {
   return Math.floor(random() * 2 ** 32);
+}
+
+/**
+ * Who chooses the style of a song, or nobody.
+ *
+ * A style per song, chosen by the mind from the song's own words, with the
+ * channel's base style as the starting position. This is the station's voice
+ * now: every channel starts from its own style and lets each song move within
+ * it. The house can turn it off, and then every song of a channel is sung in
+ * the one style the channel carries.
+ */
+export function styleDeciderFromConfig() {
+  return (resolveConfigBool("radio producer song style") ?? true) ? chooseSongStyle : null;
 }
 
 /**
@@ -574,14 +588,28 @@ export async function produce({
       // channel's base style and answers with the style for this song; the base
       // style is where it starts, not what it may not leave.
       let style = item.style;
+      // The voice a song starts from, whether the channel named it or the
+      // workflow carries it.
+      let baseStyle = item.style;
       if (typeof styleFor === "function") {
+        // A channel that says "-" carries the style the workflow already sings
+        // in. The mind must start from that voice, not from nothing: an empty
+        // base is an invitation to invent a new singer.
+        baseStyle = await baseStyleFor({
+          channelStyle: item.style,
+          root: path.join(repoRoot, "music"),
+          workflow
+        });
+        if (baseStyle && baseStyle !== item.style) {
+          log(`${item.topic}: the base style is the workflow's own`);
+        }
         const chosen = await styleFor({
           repoRoot,
           topic: item.topic,
           channel: item.channel,
           engine: item.engine,
           bpm: item.bpm,
-          baseStyle: item.style,
+          baseStyle,
           sheetPath,
           lyrics,
           log
@@ -594,7 +622,7 @@ export async function produce({
         }
       }
       record.style = style;
-      record.styleIsBase = style === item.style;
+      record.styleIsBase = style === baseStyle;
       for (let attempt = 0; attempt < Math.max(1, seeds); attempt += 1) {
         const seed = pickSeed();
         const renderPath = path.join(repoRoot, "artifacts", "radio-producer", `${item.engine}-${item.topic}-${seed}.mp3`);
@@ -748,10 +776,7 @@ export async function startProducer({ cwd = process.cwd() } = {}) {
     auditionSeconds: resolveConfigNum("radio producer audition seconds") ?? DEFAULT_AUDITION_SECONDS,
     minRecovery: resolveConfigNum("radio producer min recovery") ?? DEFAULT_MIN_RECOVERY,
     cardDepth: resolveConfigText("radio card depth") ?? DEFAULT_CARD_DEPTH,
-    // A style per song, chosen by the mind from the song's own words, with the
-    // channel's base style as the starting position. Off unless the house asks
-    // for it, so the station keeps one voice until the experiment says otherwise.
-    styleFor: (resolveConfigBool("radio producer style from mind") ?? false) ? chooseSongStyle : null,
+    styleFor: styleDeciderFromConfig(),
     loop: resolveConfigBool("radio producer loop") ?? false,
     pauseSeconds: resolveConfigNum("radio producer pause seconds") ?? 0,
     comfyHost: resolveConfigText("music host") ?? DEFAULT_COMFYUI_HOST,
