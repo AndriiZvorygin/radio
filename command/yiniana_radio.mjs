@@ -496,8 +496,14 @@ export async function startRadioStation({ cwd = process.cwd(), listen = true } =
     const next = await buildProgramme();
     let changed = 0;
     for (let index = 0; index < channels.length; index += 1) {
-      const before = channels[index].station.tracks.map((track) => track.filename).join("\n");
-      const after = next[index].tracks.map((track) => track.filename).join("\n");
+      // The programme is what a listener sees, not just which files it holds: a
+      // song that was re-tagged or re-heard keeps its filename and changes what
+      // it says. Comparing the name and the words as well means a rename or a
+      // fresh transcript reaches the station without a restart.
+      const shape = (tracks) => tracks.map((track) =>
+        `${track.filename}\u0000${track.title ?? ""}\u0000${track.lyricSheet ?? ""}`).join("\n");
+      const before = shape(channels[index].station.tracks);
+      const after = shape(next[index].tracks);
       if (before === after) continue;
       changed += 1;
       channels[index].station.setTracks(next[index].tracks);
