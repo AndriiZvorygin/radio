@@ -40,6 +40,25 @@ function sleep(ms) {
 }
 
 /**
+ * The programme as a listener reads it.
+ *
+ * The station rescans the catalogue and asks whether the programme changed. The
+ * list of filenames is not the programme: a song can keep its file and its name
+ * and still become a different song, because it was re-rendered in another
+ * style, re-heard, or renamed. So the shape of a programme is everything a
+ * listener can see and hear about it: the file, the name, the words, and how
+ * long the song is.
+ */
+export function programmeShape(tracks = []) {
+  return (Array.isArray(tracks) ? tracks : []).map((track) => [
+    track.filename ?? "",
+    track.title ?? "",
+    track.lyricSheet ?? "",
+    track.durationSeconds ?? ""
+  ].join("\u0000")).join("\n");
+}
+
+/**
  * Shuffle the songs. A radio does not play in alphabetical order, and it does
  * not play the same programme twice: the station keeps a bag of the songs and
  * empties it before it fills it again, so every song of the rotation is heard

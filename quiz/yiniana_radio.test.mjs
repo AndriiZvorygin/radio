@@ -17,7 +17,7 @@ import { channelProgrammes, parseChannels } from "../program/library/channels.mj
 import { renderStationPage } from "../program/library/page.mjs";
 import { laneLabel } from "../program/library/catalogue.mjs";
 import { contractNames, contractWithOrder, inContract, orderTracks, parseLanes, parseRotation, readLanes, readRotation } from "../program/library/rotation.mjs";
-import { createRadioStation, shuffleTracks } from "../program/library/station.mjs";
+import { createRadioStation, programmeShape, shuffleTracks } from "../program/library/station.mjs";
 import { createRadioServer, formatHost, publicChannels, stationProgrammes } from "../command/yiniana_radio.mjs";
 import { loadDefaultConfig } from "../../../../command/run_pya_helpers.mjs";
 
@@ -1010,4 +1010,28 @@ test("the lane is what a listener looks for first", () => {
   // a lane of many words keeps its small words small
   assert.equal(laneLabel("love-of-the-world"), "Love of the World");
   assert.equal(laneLabel(""), "");
+});
+
+test("a re-rendered song is a different programme", () => {
+  // The station reloads a channel only when its programme changes. A song that
+  // is rendered again keeps its file and its name, so a comparison of filenames
+  // says nothing changed and the station serves the old song: this is how a
+  // replaced render never reached a listener.
+  const before = [{ filename: "ace-step-transformation.mp3", title: "Strength Grows Choosing Love", lyricSheet: "", durationSeconds: 175 }];
+  const after = [{ filename: "ace-step-transformation.mp3", title: "Strength Grows Choosing Love", lyricSheet: "", durationSeconds: 206 }];
+  assert.notEqual(programmeShape(before), programmeShape(after), "a new length is a new programme");
+});
+
+test("a renamed song is a different programme", () => {
+  const before = [{ filename: "night-grace.mp3", title: "Grace", lyricSheet: "", durationSeconds: 240 }];
+  const after = [{ filename: "night-grace.mp3", title: "Flame Within You Now", lyricSheet: "", durationSeconds: 240 }];
+  assert.notEqual(programmeShape(before), programmeShape(after));
+});
+
+test("a programme that did not change is the same programme", () => {
+  const tracks = [
+    { filename: "a.mp3", title: "One", lyricSheet: "sheet-a.txt", durationSeconds: 170 },
+    { filename: "b.mp3", title: "Two", lyricSheet: "sheet-b.txt", durationSeconds: 180 }
+  ];
+  assert.equal(programmeShape(tracks), programmeShape(tracks.map((track) => ({ ...track }))));
 });

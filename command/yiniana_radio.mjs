@@ -24,7 +24,7 @@ import { DOWNLOAD_PREFIX, LISTEN_PREFIX, downloadNameFor, downloadNameFromPath, 
 import { alignedPathFor, readWords, transcriptPathFor } from "../program/library/ticker.mjs";
 import { renderStationPage } from "../program/library/page.mjs";
 import { orderTracks, readLanes, readRotation } from "../program/library/rotation.mjs";
-import { createRadioStation } from "../program/library/station.mjs";
+import { createRadioStation, programmeShape } from "../program/library/station.mjs";
 import { loadDefaultConfig } from "../../../../command/run_pya_helpers.mjs";
 
 const DEFAULT_HOST = "0.0.0.0";
@@ -498,12 +498,11 @@ export async function startRadioStation({ cwd = process.cwd(), listen = true } =
     for (let index = 0; index < channels.length; index += 1) {
       // The programme is what a listener sees, not just which files it holds: a
       // song that was re-tagged or re-heard keeps its filename and changes what
-      // it says. Comparing the name and the words as well means a rename or a
-      // fresh transcript reaches the station without a restart.
-      const shape = (tracks) => tracks.map((track) =>
-        `${track.filename}\u0000${track.title ?? ""}\u0000${track.lyricSheet ?? ""}`).join("\n");
-      const before = shape(channels[index].station.tracks);
-      const after = shape(next[index].tracks);
+      // it says, and a song that was re-rendered keeps its name and changes how
+      // long it is. Comparing all four means a rename, a fresh transcript or a
+      // new render reaches the station without a restart.
+      const before = programmeShape(channels[index].station.tracks);
+      const after = programmeShape(next[index].tracks);
       if (before === after) continue;
       changed += 1;
       channels[index].station.setTracks(next[index].tracks);
