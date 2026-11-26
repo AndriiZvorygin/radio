@@ -177,6 +177,41 @@ station, that song predates the naming and should be given a name (see §6).
 alignment first, then the placement of sheet lines on heard words, then an
 even spread. The raw ASR is never shown to a listener.
 
+### The station keeps making songs
+
+A lane with no song gets one. That alone makes a station that fills up and then
+stands still, and it is balanced however the filling happened to go.
+
+Every pass also **rebuilds** a lane: it reads a different subset of the corpus
+for that teaching, runs the learn pass again, writes new words, and sings them in
+the channel's voice with a style chosen for the new words. The song it replaces
+is kept in `radio/experiments/replaced/`, named for the moment it was replaced,
+so the two readings can be compared and the old one put back.
+
+That needs the research to actually differ, which it did not: the corpus is
+walked in sorted order and the source is capped at 40 files, so every rebuild of
+a topic read the same first 40 files and wrote the same song. `collectTopicExcerpts`
+now finds every file that speaks of the topic and draws a subset at random, and
+`--fresh` makes the chain learn the teaching again instead of keeping the card
+that describes the previous reading.
+
+`radio rebuild count` is how many rebuilds a pass may make; `0` leaves the
+station filling gaps only.
+
+### Balance
+
+`program/library/balance.mjs` counts what the catalogue holds per lane and per
+channel voice, and `pickRebuildLane` draws a lane to rebuild weighted toward the
+lanes that hold the fewest songs — so rebuilding repairs balance as it goes.
+
+A small channel is not a channel that wants fewer songs. Night holds fewer lanes
+because few sheets are sparse enough to be sung slowly, so a lane is compared
+with the lanes of its own channel, never with the whole catalogue.
+
+Every song carries its lane in the ID3 genre frame (`TCON`), not only in the tail
+of the comment: a song's lane is something the station counts, and prose is not
+countable.
+
 ### One style per song, starting from the channel's voice
 
 This is the station's voice: a channel keeps **one style it sings in**, and each

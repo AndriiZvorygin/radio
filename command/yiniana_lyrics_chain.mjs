@@ -59,6 +59,21 @@ export function buildSongPath(radioDir, topic) {
 
 // ------------------------------------------------------------------ excerpts
 
+/**
+ * The things in a new order, by the draw given. The order is the only thing
+ * decided: nothing is dropped, so every file of the topic stays a candidate.
+ */
+function shuffle(items, random = Math.random) {
+  const list = [...(items ?? [])];
+  for (let index = list.length - 1; index > 0; index -= 1) {
+    const swap = Math.floor(random() * (index + 1));
+    const held = list[index];
+    list[index] = list[swap];
+    list[swap] = held;
+  }
+  return list;
+}
+
 export function buildTopicPattern(topic) {
   const text = String(topic ?? "").trim();
   if (!text) return null;
@@ -108,7 +123,8 @@ export async function collectTopicExcerpts({
   contextLines = DEFAULT_CONTEXT_LINES,
   maxSourceBytes = DEFAULT_MAX_SOURCE_BYTES,
   maxFileBytes = DEFAULT_MAX_FILE_BYTES,
-  files = null
+  files = null,
+  random = Math.random
 } = {}) {
   const pattern = buildTopicPattern(topic);
   if (!pattern) return { text: "", files: [], matches: 0 };
@@ -119,8 +135,14 @@ export async function collectTopicExcerpts({
   let bytes = 0;
   let matches = 0;
 
+  // The files that speak of the topic, in the order the corpus lists them. The
+  // corpus is walked in sorted order, so a topic with more to say than the
+  // source can hold was always read from the same first files: the same song
+  // came out of every rebuild. A rebuild is meant to research the topic again,
+  // so the files that speak of it are found first, then a subset of them is
+  // taken at random.
+  const speaking = [];
   for (const file of corpusFiles) {
-    if (usedFiles.length >= maxFiles || bytes >= maxSourceBytes) break;
     let content;
     try {
       content = await fsp.readFile(file, "utf8");
@@ -134,9 +156,16 @@ export async function collectTopicExcerpts({
       if (pattern.test(lines[index])) hits.push(index);
     }
     if (!hits.length) continue;
-
     matches += hits.length;
-    const relative = path.relative(corpusDir, file) || path.basename(file);
+    speaking.push({ relative: path.relative(corpusDir, file) || path.basename(file), lines, hits });
+  }
+
+  // A subset of the files that speak of the topic, in a different order each
+  // time. Every file that speaks of it is still a candidate: the draw decides
+  // which, not the alphabet.
+  for (const entry of shuffle(speaking, random)) {
+    if (usedFiles.length >= maxFiles || bytes >= maxSourceBytes) break;
+    const { relative, lines, hits } = entry;
     const blocks = [];
     for (const hit of hits) {
       const start = Math.max(0, hit - contextLines);
@@ -265,12 +294,16 @@ export async function runLyricsChain({
   corpusDir = DEFAULT_CORPUS_DIR,
   runLearn = runLearnPipeline,
   cardDepth = DEFAULT_CARD_DEPTH,
-  cwd = process.cwd()
+  cwd = process.cwd(),
+  // A rebuild researches the topic again and learns it again. The card on disk
+  // describes what the last research found, so a rebuild does not keep it.
+  fresh = false,
+  random = Math.random
 } = {}) {
   const sourcePath = buildSourcePath(radioDir, topic);
   const teachingPath = buildTeachingPath(radioDir, topic);
 
-  const excerpts = await collectTopicExcerpts({ corpusDir, topic });
+  const excerpts = await collectTopicExcerpts({ corpusDir, topic, random });
   if (!excerpts.text.trim()) {
     throw new Error(`yiniana lyrics chain: no channeling excerpts for "${topic}"`);
   }
@@ -278,8 +311,9 @@ export async function runLyricsChain({
 
   // A card the radio already has is kept when it is the card the radio wants.
   // The card is the slow part of the chain, so a card that already fits is
-  // never written twice.
-  const kept = await readCardIfItMatches(teachingPath, cardDepth);
+  // never written twice. A rebuild is the one caller that wants the slow part
+  // run: it researched a different subset, and the card must describe that.
+  const kept = fresh ? "" : await readCardIfItMatches(teachingPath, cardDepth);
   if (kept) {
     return {
       topic,
@@ -334,7 +368,11 @@ function parseArgs(argv) {
   if (args[0] === "--verify-song") {
     return { mode: "verify-song", songPath: args[1] ?? "" };
   }
-  return { mode: "chain", topic: args[0] ?? "", radioDir: args[1] ?? "" };
+  // --fresh researches the topic again and learns it again, which is what a
+  // rebuild wants: the words should come from a different reading this time.
+  const fresh = args.includes("--fresh");
+  const rest = args.filter((arg) => arg !== "--fresh");
+  return { mode: "chain", topic: rest[0] ?? "", radioDir: rest[1] ?? "", fresh };
 }
 
 async function main() {
@@ -362,7 +400,7 @@ async function main() {
   const corpusDir = process.env.RADIO_CORPUS_DIR || DEFAULT_CORPUS_DIR;
   await loadDefaultConfig({ cwd: process.cwd(), interpretFn: interpret });
   const cardDepth = resolveConfigText("radio card depth") || DEFAULT_CARD_DEPTH;
-  const result = await runLyricsChain({ topic: args.topic, radioDir, corpusDir, cardDepth });
+  const result = await runLyricsChain({ topic: args.topic, radioDir, corpusDir, cardDepth, fresh: args.fresh });
   process.stdout.write(`${result.teachingPath}\n`);
 }
 

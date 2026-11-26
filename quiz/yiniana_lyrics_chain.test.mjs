@@ -352,3 +352,109 @@ test("the chain writes a card of another depth again", async () => {
 
   await fs.rm(root, { recursive: true, force: true });
 });
+
+test("a rebuild reads a different part of the corpus", async () => {
+  // The corpus is walked in sorted order, so a topic with more to say than the
+  // source can hold used to be read from the same first files every time: the
+  // same song came out of every rebuild. A rebuild researches again, so which
+  // files are read is a draw, not the alphabet.
+  const root = await makeTempDir("lyrics-chain-");
+  const year = path.join(root, "1999");
+  await fs.mkdir(year, { recursive: true });
+  for (let index = 0; index < 12; index += 1) {
+    await fs.writeFile(path.join(year, `00${String(index).padStart(2, "0")}.txt`),
+      `Peace arrives in the quiet hour number ${index}.\n`, "utf8");
+  }
+
+  const first = await collectTopicExcerpts({ corpusDir: root, topic: "peace", maxFiles: 3 });
+  let varied = false;
+  for (let draw = 0; draw < 20 && !varied; draw += 1) {
+    const again = await collectTopicExcerpts({ corpusDir: root, topic: "peace", maxFiles: 3 });
+    if (again.text !== first.text) varied = true;
+  }
+  assert.ok(varied, "two readings of the same topic are not the same reading");
+  assert.equal(first.files.length, 3, "the bounds still hold");
+
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("the draw given decides the reading, so a test can pin it", async () => {
+  const root = await makeTempDir("lyrics-chain-");
+  const year = path.join(root, "1999");
+  await fs.mkdir(year, { recursive: true });
+  for (let index = 0; index < 12; index += 1) {
+    await fs.writeFile(path.join(year, `00${String(index).padStart(2, "0")}.txt`),
+      `Peace arrives in the quiet hour number ${index}.\n`, "utf8");
+  }
+
+  const a = await collectTopicExcerpts({ corpusDir: root, topic: "peace", maxFiles: 3, random: () => 0 });
+  const b = await collectTopicExcerpts({ corpusDir: root, topic: "peace", maxFiles: 3, random: () => 0 });
+  assert.equal(a.text, b.text, "the same draw is the same reading");
+
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("a rebuild learns the teaching again instead of keeping the card", async () => {
+  // A card on disk describes the last reading. A rebuild read a different
+  // subset, so keeping the card would give new source with old teaching.
+  const root = await makeTempDir("lyrics-chain-");
+  const corpus = path.join(root, "corpus");
+  const radioDir = path.join(root, "radio");
+  await makeCorpus(corpus);
+  await fs.mkdir(path.join(radioDir, "lyrics"), { recursive: true });
+  await fs.writeFile(path.join(radioDir, "lyrics", "teaching-peace.txt"), VALID_CARD, "utf8");
+
+  const runs = [];
+  const result = await runLyricsChain({
+    topic: "peace",
+    radioDir,
+    corpusDir: corpus,
+    fresh: true,
+    runLearn: async () => {
+      runs.push(1);
+      return { card: VALID_CARD, stderr: "" };
+    }
+  });
+
+  assert.equal(runs.length, 1, "the learn pass ran rather than reusing the card");
+  assert.equal(result.reused, false);
+
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("a chain that is not a rebuild keeps the card it already has", async () => {
+  // A card of the radio's own depth, so the reuse the producer relies on can
+  // happen at all: a card of another shape is not kept, by design.
+  const usable = await fs.readFile("/home/htaf/pyac/pyash/radio/lyrics/teaching-stillness.txt", "utf8").catch(() => "");
+  if (!usable.trim()) return; // the station's cards are not in this checkout
+
+  const root = await makeTempDir("lyrics-chain-");
+  const corpus = path.join(root, "corpus");
+  const radio = path.join(root, "radio");
+  await makeCorpus(corpus);
+
+  // The first pass learns the teaching and writes the card.
+  const first = await runLyricsChain({
+    topic: "peace",
+    radioDir: radio,
+    corpusDir: corpus,
+    runLearn: async () => ({ card: usable, stderr: "" })
+  });
+  assert.equal(first.reused, false);
+
+  // A later pass finds a card that fits and does not run the slow part again.
+  const runs = [];
+  const second = await runLyricsChain({
+    topic: "peace",
+    radioDir: radio,
+    corpusDir: corpus,
+    runLearn: async () => {
+      runs.push(1);
+      return { card: usable, stderr: "" };
+    }
+  });
+  assert.equal(runs.length, 0, "the slow part is not run again for a card that fits");
+  assert.equal(second.reused, true);
+
+  await fs.rm(root, { recursive: true, force: true });
+});

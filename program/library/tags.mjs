@@ -65,12 +65,13 @@ export async function fileDay(filePath) {
 
 /**
  * The tags of a song: what it is called, who made it, the album it belongs
- * to, the day the audio was made, and a word about the song.
+ * to, the day the audio was made, a word about the song, and the lane it
+ * belongs to.
  *
  * The title of the song is the title the file carries; without one it is the
  * lane the song was made for, written out.
  */
-export function songTags({ filename, title = "", date = "" } = {}) {
+export function songTags({ filename, title = "", date = "", lane = "" } = {}) {
   const { engine, topic, title: laneTitle } = parseTrackName(filename);
   const voice = voiceForEngine(engine);
   const day = String(date ?? "").trim();
@@ -79,6 +80,9 @@ export function songTags({ filename, title = "", date = "" } = {}) {
     artist: voice.artist,
     album: ALBUM,
     date: day,
+    // The lane as its own field, so the station can count what it has of each
+    // teaching without reading the song's name or its prose.
+    genre: String(lane ?? "").trim() || topic,
     comment: [ALBUM, voice.label, topic].filter(Boolean).join(" · ")
   };
 }
@@ -135,6 +139,7 @@ export async function stampSong({ targetPath, tags = {}, force = false }) {
     title: String(wanted.title ?? "").trim(),
     artist: String(wanted.artist ?? "").trim(),
     album: String(wanted.album ?? "").trim(),
+    genre: String(wanted.genre ?? "").trim(),
     comment: String(wanted.comment ?? "").trim()
   };
   if (day && (force || !current.date)) {

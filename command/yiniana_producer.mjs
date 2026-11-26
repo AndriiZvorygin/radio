@@ -19,6 +19,7 @@ import { countSheetWords, songLength } from "../program/library/length.mjs";
 import { styleRequest } from "../program/library/style.mjs";
 import { baseStyleFor } from "../program/library/workflow_style.mjs";
 import { parseLanes } from "../program/library/rotation.mjs";
+import { channelForLane, pickRebuildLane } from "../program/library/balance.mjs";
 import { keepFile, wordPathsFor } from "../program/library/ticker.mjs";
 import { measureTempo } from "../program/library/tempo.mjs";
 import { fileDay, songTags, stampSong } from "../program/library/tags.mjs";
@@ -27,7 +28,7 @@ import { HEAR_EXAMPLE } from "./yiniana_transcribe_catalogue.mjs";
 import { recoverRate, transcriptText } from "./yiniana_lyric_recovery.mjs";
 import { readCardIfItMatches } from "./yiniana_lyrics_chain.mjs";
 import { loadDefaultConfig } from "../../../../command/run_pya_helpers.mjs";
-import { PYASH_ROOT } from "../program/library/roots.mjs";
+import { PYASH_ROOT, housePath } from "../program/library/roots.mjs";
 
 // The lane parser lives with the rotation now. The producer keeps exporting
 // it, so the producer's own surface does not change under its callers.
@@ -205,6 +206,31 @@ export async function publishSong({ sourcePath, catalogueDirectory, filename }) 
 }
 
 /**
+ * Keep the song a rebuild is about to replace.
+ *
+ * A rebuilt lane is sung again, and the song it replaces was a song a listener
+ * could hear. The old file goes to the experiments folder of the catalogue's
+ * neighbour, named for the day it was replaced, so the two readings can be
+ * compared and the old one put back.
+ */
+export async function keepPreviousSong({ targetPath = "", keepDirectory = "" } = {}) {
+  const target = String(targetPath ?? "").trim();
+  const folder = String(keepDirectory ?? "").trim();
+  if (!target || !folder) return "";
+  try {
+    await fs.access(target);
+  } catch {
+    return "";
+  }
+  await fs.mkdir(folder, { recursive: true });
+  const name = path.basename(target);
+  const stamp = new Date().toISOString().replace(/[:.]/gu, "-");
+  const kept = path.join(folder, `${stamp}-${name}`);
+  await fs.copyFile(target, kept);
+  return kept;
+}
+
+/**
  * Where the name of a song lies: beside its sheet, with the name of the name.
  */
 export function songNamePath(radioDirectory, topic) {
@@ -303,6 +329,9 @@ export async function ensureSongName({
   radioDirectory,
   sheetPath,
   name = nameSong,
+  // A rebuild sang new words, so the name the last reading earned is the name
+  // of a song that no longer exists. It is named again from its own words.
+  rebuild = false,
   log = () => {}
 } = {}) {
   const namePath = songNamePath(radioDirectory, topic);
@@ -312,7 +341,7 @@ export async function ensureSongName({
   } catch {
     exists = false;
   }
-  if (!exists) {
+  if (!exists || rebuild) {
     try {
       await name({ repoRoot, sheetPath, namePath, log });
     } catch (error) {
@@ -443,14 +472,19 @@ export async function chooseSheetExample({ teachingPath, cardDepth = DEFAULT_CAR
  * of its own, so it is timed by its own hearing and not by the hearing of the
  * lane it was made for.
  */
-async function ensureSheet({ repoRoot, topic, radioDirectory, engine = "", own = false, cardDepth = DEFAULT_CARD_DEPTH, log }) {
+async function ensureSheet({ repoRoot, topic, radioDirectory, engine = "", own = false, cardDepth = DEFAULT_CARD_DEPTH, rebuild = false, log }) {
   const lyricsDirectory = path.join(radioDirectory, "lyrics");
   const words = wordPathsFor({ lyricsDirectory, engine, topic, own });
-  try {
-    await fs.access(words.sheetPath);
-    return words.sheetPath;
-  } catch {
-    // no sheet yet
+  // A rebuild researches the teaching again and writes new words. A sheet that
+  // is already there describes what the last reading found, so it is not the
+  // sheet a rebuild wants.
+  if (!rebuild) {
+    try {
+      await fs.access(words.sheetPath);
+      return words.sheetPath;
+    } catch {
+      // no sheet yet
+    }
   }
   if (own) {
     // The words of the lane, taken into the voice of the channel.
@@ -466,16 +500,28 @@ async function ensureSheet({ repoRoot, topic, radioDirectory, engine = "", own =
   }
   const teachingPath = path.join(lyricsDirectory, `teaching-${topic}.txt`);
   const example = await chooseSheetExample({ teachingPath, cardDepth });
-  const card = example === SHEET_EXAMPLES.hymn;
-  log(card
-    ? `writing the lyrics for ${topic} from the card it already has`
-    : `writing the lyrics for ${topic}`);
+  // The song step writes the sheet from a card. A rebuild must not reuse the
+  // card: it read a different subset of the corpus, and the card has to
+  // describe that reading.
+  if (rebuild) {
+    log(`reading the teaching of ${topic} again, from a fresh draw of the corpus`);
+    await run(process.execPath, [
+      housePath("command", "yiniana_lyrics_chain.mjs"),
+      topic,
+      radioDirectory,
+      "--fresh"
+    ], { cwd: repoRoot, label: "lyrics chain" });
+  } else {
+    log(`writing the lyrics for ${topic} from the card it already has`);
+  }
+  // The song step runs either way: it is what writes the sheet the render
+  // sings, and the card is already on disk by the time it runs.
   await run(process.execPath, [
     path.join(PYASH_ROOT, "command", "run_pya_program.mjs"),
     example,
     "ob", "text", topic, "to", "name", "topic", "ya",
     "ob", "text", radioDirectory, "to", "name", "radio_dir"
-  ], { cwd: repoRoot, label: "lyrics chain" });
+  ], { cwd: repoRoot, label: "song sheet" });
   await fs.access(words.sheetPath);
   return words.sheetPath;
 }
@@ -502,6 +548,7 @@ export async function produce({
   comfyHost = DEFAULT_COMFYUI_HOST,
   housekeeperUrl = DEFAULT_HOUSEKEEPER_URL,
   render = renderSeed,
+  sheet = ensureSheet,
   score = scoreRender,
   publish = publishSong,
   name = nameSong,
@@ -509,6 +556,11 @@ export async function produce({
   styleFor = null,
   loop = false,
   pauseSeconds = 0,
+  // When every lane has a song, the station can still make a new one: it
+  // researches a teaching again and sings it fresh. `rebuildPerRun` is how many
+  // such songs a pass may make, and 0 leaves the station filling gaps only.
+  rebuildPerRun = 0,
+  random = Math.random,
   log = () => {}
 } = {}) {
   const lanes = parseLanes(await fs.readFile(path.resolve(repoRoot, lanesFile), "utf8"));
@@ -530,27 +582,56 @@ export async function produce({
     queued: buildWorkList({ channels: chosen, topics: lanes, published }).length,
     songs: []
   };
+  let rebuilt = 0;
   for (;;) {
     const work = buildWorkList({ channels: chosen, topics: lanes, published });
     summary.queued = work.length;
     summary.published = published.length;
-    if (!work.length) {
-      log("the catalogue holds every song of the rotation");
-      break;
+    let queue = work.slice(0, Math.max(1, songsPerRun));
+    if (!queue.length) {
+      // Every lane the rotation names already has its song. The station can
+      // still make a new one: a lane is researched again and sung again, so the
+      // teaching gets a second reading rather than the station standing still.
+      if (rebuilt >= rebuildPerRun) {
+        log("the catalogue holds every song of the rotation");
+        break;
+      }
+      const lane = pickRebuildLane({ published, channels: chosen, random });
+      if (!lane) {
+        log("the catalogue holds no song to build on");
+        break;
+      }
+      const channel = channelForLane(lane, chosen);
+      if (!channel) {
+        log(`the lane ${lane} belongs to no channel of this run`);
+        break;
+      }
+      log(`rebuilding ${lane}: the station has ${rebuildPerRun - rebuilt} of ${rebuildPerRun} rebuilds left this pass`);
+      queue = [{
+        topic: lane,
+        engine: channel.engine,
+        filename: `${channel.engine}-${lane}.mp3`,
+        channel: channel.name,
+        bpm: Number(channel.bpm ?? 0),
+        style: String(channel.style ?? ""),
+        own: Boolean(channel.own),
+        rebuild: true
+      }];
+      rebuilt += 1;
     }
-    const queue = work.slice(0, Math.max(1, songsPerRun));
     for (const item of queue) {
       const record = { topic: item.topic, engine: item.engine, channel: item.channel, status: "skipped", seeds: [], published: "" };
       const workflow = workflows[item.engine];
       let sheetPath = "";
       try {
-        sheetPath = await ensureSheet({
+        sheetPath = await sheet({
           repoRoot,
           topic: item.topic,
           radioDirectory: radio,
           engine: item.engine,
           own: item.own,
           cardDepth,
+          rebuild: Boolean(item.rebuild),
           log
         });
       } catch (error) {
@@ -579,6 +660,7 @@ export async function produce({
         radioDirectory: radio,
         sheetPath,
         name,
+        rebuild: Boolean(item.rebuild),
         log
       });
       // The style a song is rendered in. A channel carries one style for every
@@ -676,6 +758,16 @@ export async function produce({
         continue;
       }
       const sourcePath = path.join(repoRoot, "artifacts", "radio-producer", `${item.engine}-${item.topic}-${winner.seed}.mp3`);
+      // A rebuild replaces a song a listener could hear, so the song it
+      // replaces is kept before the new one takes its place.
+      let previous = "";
+      if (item.rebuild) {
+        previous = await keepPreviousSong({
+          targetPath: path.join(catalogue, item.filename),
+          keepDirectory: path.join(radio, "experiments", "replaced")
+        });
+        if (previous) log(`kept the song ${path.basename(previous)} that this rebuild replaces`);
+      }
       const target = await publish({
         sourcePath,
         catalogueDirectory: catalogue,
@@ -713,6 +805,7 @@ export async function produce({
       record.percent = winner.percent;
       record.tempoBpm = Number(winner.tempoBpm ?? 0);
       record.published = target;
+      if (previous) record.previous = previous;
       log(`published ${item.filename} from seed ${winner.seed}`);
       summary.songs.push(record);
     }
@@ -777,6 +870,10 @@ export async function startProducer({ cwd = process.cwd() } = {}) {
     minRecovery: resolveConfigNum("radio producer min recovery") ?? DEFAULT_MIN_RECOVERY,
     cardDepth: resolveConfigText("radio card depth") ?? DEFAULT_CARD_DEPTH,
     styleFor: styleDeciderFromConfig(),
+    // A pass that finds every lane filled still makes a song: a lane is
+    // researched again and sung again, so the station keeps turning over new
+    // readings of its teachings instead of standing still.
+    rebuildPerRun: resolveConfigNum("radio rebuild count") ?? 0,
     loop: resolveConfigBool("radio producer loop") ?? false,
     pauseSeconds: resolveConfigNum("radio producer pause seconds") ?? 0,
     comfyHost: resolveConfigText("music host") ?? DEFAULT_COMFYUI_HOST,

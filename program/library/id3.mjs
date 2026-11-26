@@ -20,6 +20,12 @@ const FRAME_FIELDS = [
   { key: "album", id: "TALB" },
   { key: "date", id: "TDRC" },
   { key: "year", id: "TYER" },
+  // The lane a song belongs to, as a field of its own. It used to live only in
+  // the tail of the comment, which is prose a player shows and nothing can
+  // count: the station's own balance is what needs to read it. The genre frame
+  // is a text frame every player knows, and a lane is the closest thing a song
+  // of the house has to a genre.
+  { key: "genre", id: "TCON" },
   { key: "comment", id: "COMM" }
 ];
 

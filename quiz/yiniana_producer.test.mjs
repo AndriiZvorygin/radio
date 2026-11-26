@@ -604,3 +604,121 @@ test("a channel that names its style is not overruled by the workflow", async ()
 
   assert.deepEqual(seen, ["plain Mennonite hymn"], "the night channel's own style is the base");
 });
+
+test("a full catalogue still makes a song, from fresh research", async () => {
+  // The station used to stop when every lane had a song. It keeps going: a lane
+  // is researched again and sung again, so the catalogue grows in readings
+  // rather than standing still at one song per teaching.
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "yiniana-producer-"));
+  const radio = await makeStation(root, { lanes: ["dignity"], published: ["ace-step-dignity.mp3"] });
+  await fs.writeFile(path.join(radio, "lyrics", "name-dignity.txt"), "The Old Name\n", "utf8");
+
+  const asks = [];
+  const summary = await produce({
+    repoRoot: root,
+    lanesFile: "radio/topics.txt",
+    channels: channelsOf("day | ace-step | 128 | - | dignity", ["dignity"]),
+    engines: ["ace-step"],
+    workflows: { "ace-step": "audio_ace_step_1_5_xl_turbo" },
+    durations: { "ace-step": 175 },
+    catalogueDirectory: "radio/audio",
+    radioDirectory: radio,
+    seeds: 1,
+    songsPerRun: 1,
+    minRecovery: 10,
+    rebuildPerRun: 1,
+    sheet: async ({ topic, rebuild }) => {
+      asks.push({ topic, rebuild });
+      const sheetPath = path.join(radio, "lyrics", `song-${topic}.txt`);
+      await fs.writeFile(sheetPath, "[Verse]\nNew words for the same teaching\n", "utf8");
+      return sheetPath;
+    },
+    name: async ({ namePath }) => { await fs.writeFile(namePath, "A Fresh Name\n", "utf8"); },
+    render: async ({ outputPath }) => {
+      await fs.writeFile(outputPath, syntheticMp3());
+      return outputPath;
+    },
+    score: async () => ({ percent: 40, hits: 40, total: 100, transcript: "words" }),
+    measure: async () => 128,
+    publish: async ({ sourcePath, catalogueDirectory, filename }) =>
+      publishSong({ sourcePath, catalogueDirectory, filename })
+  });
+
+  assert.equal(summary.songs.length, 1, "a song was made with every lane already filled");
+  assert.equal(summary.songs[0].status, "published");
+  assert.deepEqual(asks, [{ topic: "dignity", rebuild: true }], "the research was asked for afresh");
+  assert.equal(
+    (await fs.readFile(path.join(radio, "lyrics", "name-dignity.txt"), "utf8")).trim(),
+    "A Fresh Name",
+    "the song was named again, because it is no longer the same song"
+  );
+
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("a rebuild keeps the song it replaces", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "yiniana-producer-"));
+  const radio = await makeStation(root, { lanes: ["dignity"], published: ["ace-step-dignity.mp3"] });
+  await fs.writeFile(path.join(radio, "audio", "ace-step-dignity.mp3"), syntheticMp3(), "utf8");
+
+  const summary = await produce({
+    repoRoot: root,
+    lanesFile: "radio/topics.txt",
+    channels: channelsOf("day | ace-step | 128 | - | dignity", ["dignity"]),
+    engines: ["ace-step"],
+    workflows: { "ace-step": "audio_ace_step_1_5_xl_turbo" },
+    durations: { "ace-step": 175 },
+    catalogueDirectory: "radio/audio",
+    radioDirectory: radio,
+    seeds: 1,
+    songsPerRun: 1,
+    minRecovery: 10,
+    rebuildPerRun: 1,
+    sheet: async () => path.join(radio, "lyrics", "song-dignity.txt"),
+    name: writeName,
+    render: async ({ outputPath }) => {
+      await fs.writeFile(outputPath, syntheticMp3());
+      return outputPath;
+    },
+    score: async () => ({ percent: 40, hits: 40, total: 100, transcript: "words" }),
+    measure: async () => 128,
+    publish: async ({ sourcePath, catalogueDirectory, filename }) =>
+      publishSong({ sourcePath, catalogueDirectory, filename })
+  });
+
+  const kept = summary.songs[0].previous;
+  assert.ok(kept, "the replaced song was kept");
+  assert.ok(kept.includes(path.join("experiments", "replaced")), "it is kept with the other replaced songs");
+  assert.ok(await fs.stat(kept), "the kept file is there");
+
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("a station told to make no rebuilds still stops when the catalogue is full", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "yiniana-producer-"));
+  const radio = await makeStation(root, { lanes: ["dignity"], published: ["ace-step-dignity.mp3"] });
+
+  const summary = await produce({
+    repoRoot: root,
+    lanesFile: "radio/topics.txt",
+    channels: channelsOf("day | ace-step | 128 | - | dignity", ["dignity"]),
+    engines: ["ace-step"],
+    workflows: { "ace-step": "audio_ace_step_1_5_xl_turbo" },
+    durations: { "ace-step": 175 },
+    catalogueDirectory: "radio/audio",
+    radioDirectory: radio,
+    seeds: 1,
+    songsPerRun: 1,
+    minRecovery: 10,
+    rebuildPerRun: 0,
+    sheet: async () => path.join(radio, "lyrics", "song-dignity.txt"),
+    render: async () => "",
+    score: async () => ({ percent: 40, hits: 40, total: 100, transcript: "words" }),
+    measure: async () => 128,
+    log: () => {}
+  });
+
+  assert.equal(summary.songs.length, 0, "nothing was made when nothing was asked for");
+
+  await fs.rm(root, { recursive: true, force: true });
+});
