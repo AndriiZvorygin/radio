@@ -168,6 +168,34 @@ surprising trap in this repository.
 alignment first, then the placement of sheet lines on heard words, then an
 even spread. The raw ASR is never shown to a listener.
 
+### One style per channel, or one style per song
+
+By default a channel carries **one style for every song it sings** — the line in
+`radio/channels.txt`. That is the base style, and it is the house's voice.
+
+An experiment makes the style **per song**: `program/library/style.mjs` and
+`module/radio_song_style.pya` ask the mind for a style, given the song's own
+sheet and the channel's base style as the starting position. The mind is told to
+keep the voice and the production and to let the song's images choose the mood
+and instruments. It is off by default and turned on by one config fact:
+
+```
+exists su name radio producer style from mind ob bool truth be default ya
+```
+
+When it is on, each render records the style it used in the producer's summary
+(`style`, `styleIsBase`), and both artifacts land in
+`artifacts/radio-producer/<topic>-style-request.txt` and `-style.txt` — so a
+style that went wrong can be read back: what the mind was asked, and what it
+answered.
+
+A mind that answers with nothing leaves the song in the base style. The reply is
+read defensively by `command/extract_song_style.mjs`: labels, quotes, bullets and
+chatter are stripped, and a caption longer than the renderer takes is cut at a
+tag boundary. The mind sometimes obeys the "no bpm tag" rule loosely — grace came
+back with `75 bpm` in the caption — which is harmless (it matches the channel)
+but worth knowing when reading a style back.
+
 ### The station
 
 `command/yiniana_radio.mjs` serves each channel as a plain mp3

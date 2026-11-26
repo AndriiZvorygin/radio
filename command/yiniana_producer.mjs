@@ -16,6 +16,7 @@ import { interpret } from "../../../../program/bridge/index.mjs";
 import { resolveConfigBool, resolveConfigMap, resolveConfigMapNum, resolveConfigMapText, resolveConfigNum, resolveConfigText } from "../../../../program/configure/env.mjs";
 import { channelLanes, channelProgrammes, parseChannels, readChannels } from "../program/library/channels.mjs";
 import { countSheetWords, songLength } from "../program/library/length.mjs";
+import { styleRequest } from "../program/library/style.mjs";
 import { parseLanes } from "../program/library/rotation.mjs";
 import { keepFile, wordPathsFor } from "../program/library/ticker.mjs";
 import { measureTempo } from "../program/library/tempo.mjs";
@@ -215,6 +216,49 @@ export async function readSongName({ namePath = "" } = {}) {
  * the mind for the name of that song.
  */
 export const SONG_NAME_EXAMPLE = "world/house/radio/examples/yiniana-radio-song-name.pya";
+
+/**
+ * The example that chooses the style of a song. The house reads the sheet of a
+ * song and the base style of its channel, and asks the mind for the style this
+ * song should be sung in.
+ */
+export const SONG_STYLE_EXAMPLE = "world/house/radio/examples/yiniana-radio-song-style.pya";
+
+/**
+ * Choose the style a song is rendered in.
+ *
+ * The base style of the channel is the starting position, and the song's own
+ * words are the argument for changing it. The request is written beside the
+ * render, so a style that went wrong can be read back: what the mind was asked,
+ * and what it answered, are both on disk.
+ *
+ * A mind that answers with nothing is no answer, and the caller keeps the base
+ * style. A channel that never asked for a style of its own is not given one.
+ */
+export async function chooseSongStyle({ repoRoot, topic, baseStyle = "", sheetPath = "", lyrics = "", bpm = 0, log = () => {} }) {
+  const base = String(baseStyle ?? "").trim();
+  if (!base) return "";
+  const dir = path.join(repoRoot, "artifacts", "radio-producer");
+  await fs.mkdir(dir, { recursive: true });
+  const requestPath = path.join(dir, `${topic}-style-request.txt`);
+  const answerPath = path.join(dir, `${topic}-style.txt`);
+  await fs.writeFile(requestPath, styleRequest({ sheet: lyrics, baseStyle: base, bpm }), "utf8");
+  await run(process.execPath, [
+    path.join(PYASH_ROOT, "command", "run_pya_program.mjs"),
+    SONG_STYLE_EXAMPLE,
+    "ob", "filename", requestPath, "to", "name", "request", "ya",
+    "ob", "filename", answerPath, "to", "name", "target"
+  ], { cwd: repoRoot, label: "song style" });
+  let style = "";
+  try {
+    style = (await fs.readFile(answerPath, "utf8")).trim();
+  } catch {
+    return "";
+  }
+  if (!style) return "";
+  log(`the style was chosen from ${path.basename(sheetPath, ".txt")}`);
+  return style;
+}
 
 /**
  * Name a song: ask the house for the name of the song in a sheet, and keep the
@@ -448,6 +492,7 @@ export async function produce({
   publish = publishSong,
   name = nameSong,
   measure = measureTempo,
+  styleFor = null,
   loop = false,
   pauseSeconds = 0,
   log = () => {}
@@ -522,6 +567,34 @@ export async function produce({
         name,
         log
       });
+      // The style a song is rendered in. A channel carries one style for every
+      // song it sings, which is a good starting position and a poor finish: a
+      // song about stillness and a song about holy spirit are not the same
+      // song. When the caller gives a decider, the mind reads the sheet and the
+      // channel's base style and answers with the style for this song; the base
+      // style is where it starts, not what it may not leave.
+      let style = item.style;
+      if (typeof styleFor === "function") {
+        const chosen = await styleFor({
+          repoRoot,
+          topic: item.topic,
+          channel: item.channel,
+          engine: item.engine,
+          bpm: item.bpm,
+          baseStyle: item.style,
+          sheetPath,
+          lyrics,
+          log
+        });
+        if (chosen && String(chosen).trim()) {
+          style = String(chosen).trim();
+          log(`the style of ${item.topic} is its own: ${style}`);
+        } else {
+          log(`the style of ${item.topic} stays the base style of ${item.channel}`);
+        }
+      }
+      record.style = style;
+      record.styleIsBase = style === item.style;
       for (let attempt = 0; attempt < Math.max(1, seeds); attempt += 1) {
         const seed = pickSeed();
         const renderPath = path.join(repoRoot, "artifacts", "radio-producer", `${item.engine}-${item.topic}-${seed}.mp3`);
@@ -534,7 +607,7 @@ export async function produce({
           seed,
           duration,
           bpm: item.bpm,
-          style: item.style,
+          style,
           outputPath: renderPath,
           comfyHost,
           housekeeperUrl
@@ -675,6 +748,10 @@ export async function startProducer({ cwd = process.cwd() } = {}) {
     auditionSeconds: resolveConfigNum("radio producer audition seconds") ?? DEFAULT_AUDITION_SECONDS,
     minRecovery: resolveConfigNum("radio producer min recovery") ?? DEFAULT_MIN_RECOVERY,
     cardDepth: resolveConfigText("radio card depth") ?? DEFAULT_CARD_DEPTH,
+    // A style per song, chosen by the mind from the song's own words, with the
+    // channel's base style as the starting position. Off unless the house asks
+    // for it, so the station keeps one voice until the experiment says otherwise.
+    styleFor: (resolveConfigBool("radio producer style from mind") ?? false) ? chooseSongStyle : null,
     loop: resolveConfigBool("radio producer loop") ?? false,
     pauseSeconds: resolveConfigNum("radio producer pause seconds") ?? 0,
     comfyHost: resolveConfigText("music host") ?? DEFAULT_COMFYUI_HOST,

@@ -1,0 +1,31 @@
+exists su name radio song style prompt ob text quoted.text.You are choosing the musical style for one song.
+
+You are given the song's words and the base style the station already uses.
+Keep everything that makes the station sound like itself (the voice, the
+instrumentation family, the production quality), and change what should change
+for THIS song: its mood, its images, its pace.
+
+Rules:
+- One line only. Comma-separated style tags, the way a music model reads them.
+- Keep the base style's voice and production. Do not invent a new singer.
+- Let the song's own images choose the instruments and the mood.
+- Do not write lyrics, a title, or an explanation.
+- Do not add a bpm tag; the tempo is set by the channel.
+- Plain text only, one line..text.quoted be text ya
+
+exists su name radio song style mind be mind fromtext name radio song style prompt ya
+
+su name radio song style from text request to name text style out be ceremony def
+  su name radio song style request stage ob text of from of this to name text radio song style request be text do
+
+  su name radio song style raw stage ob name text radio song style request for name radio song style mind to name text radio song style raw by num 0 atmost num 120 be write do
+
+  su name radio song style answer begin stage ob text "THE STYLE THE MIND GAVE:\n" to name text radio song style answer be text do
+  ob name text radio song style raw to name radio song style answer be plus do
+
+  ob text "node world/house/radio/command/extract_song_style.mjs" fromtext name radio song style answer to name text style out be command do
+
+  su name style out ret
+prah
+
+exists su name radio song style be export ya

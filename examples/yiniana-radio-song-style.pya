@@ -1,0 +1,9 @@
+from filename "../module/radio_song_style.pya" to name radio song style be import do
+
+ob ve filename text request filename text target be input ya
+
+su name radio song style request stage from filename of ob of request become wo text to name text radio song style request be read do
+
+su name radio song style out stage from text of ob of radio song style request to name text radio song style out be radio song style do
+
+su name radio song style artifact ob name text radio song style out to filename of ob of target be write do
