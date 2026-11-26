@@ -14,7 +14,7 @@ import { measureMp3Buffer, parseFrameHeader } from "../program/library/mp3.mjs";
 import { id3v2Size, writeId3Tags } from "../program/library/id3.mjs";
 import { parseTrackName, publicCatalogue, scanCatalogue } from "../program/library/catalogue.mjs";
 import { channelProgrammes, parseChannels } from "../program/library/channels.mjs";
-import { renderStationPage } from "../program/library/page.mjs";
+import { laneLabel, renderStationPage } from "../program/library/page.mjs";
 import { contractNames, contractWithOrder, inContract, orderTracks, parseLanes, parseRotation, readLanes, readRotation } from "../program/library/rotation.mjs";
 import { createRadioStation, shuffleTracks } from "../program/library/station.mjs";
 import { createRadioServer, formatHost, publicChannels, stationProgrammes } from "../command/yiniana_radio.mjs";
@@ -996,4 +996,13 @@ test("a channel with a voice of its own keeps to the sheet of that voice", async
   const shared = await scanCatalogue({ directory: audio, lyricsDirectory: lyrics });
   assert.equal(path.basename(shared[0].lyricSheet), "song-night-peace.txt",
     "the sheet of the voice is still the first one to be found");
+});
+
+test("the lane is what a listener looks for first", () => {
+  assert.equal(laneLabel("anger"), "Anger");
+  assert.equal(laneLabel("god-remembers"), "God Remembers");
+  assert.equal(laneLabel("kinder-path"), "Kinder Path");
+  // a lane of many words keeps its small words small
+  assert.equal(laneLabel("love-of-the-world"), "Love of the World");
+  assert.equal(laneLabel(""), "");
 });
