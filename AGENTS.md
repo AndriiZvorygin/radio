@@ -1,0 +1,262 @@
+# Working in the radio house
+
+A guide for an agent who has been dropped into this repository and needs to
+find its way, change something, and know it still works.
+
+Read this first. `README.md` says what the house is; this says how to work in
+it. The deep detail is in `documentation/`: `zvorygin-radio.md` for the station
+and the chain, `hymn-manuscript-refinery.md` for the lyric refinery.
+
+---
+
+## 1. What this is, in one paragraph
+
+Zvorygin Radio is a radio station that makes its own music. For each lane (one
+word, like `peace` or `patience`) it writes a lyric sheet, renders it to mp3
+with ACE-Step through ComfyUI, and plays it on a plain HTTP mp3 stream. A
+listener reads the words as they are sung. The station, the producer, the
+lyrics chain and the words are all here.
+
+**The songs are not.** The catalogue is runtime data outside the repository, at
+pyash's `radio/audio/`, named by `PYA_RADIO_CATALOGUE`. Never expect to find an
+mp3 in this tree.
+
+---
+
+## 2. Orientation: where everything is
+
+| What | Where |
+| --- | --- |
+| the station: streams, channels, page, words | `command/yiniana_radio.mjs` |
+| makes songs the catalogue is missing | `command/yiniana_producer.mjs` |
+| lyrics steps 1–2: excerpts and the learn card | `command/yiniana_lyrics_chain.mjs` |
+| lyric step 3: the hymn ceremony | `module/hymn_manuscript.pya`, run by `examples/yiniana-radio-hymn.pya` |
+| hears songs, keeps the words with times | `command/yiniana_transcribe_catalogue.mjs` |
+| brings old songs into the rotation | `command/yiniana_song_import.mjs` |
+| writes the tags a player reads | `command/yiniana_tag_catalogue.mjs` |
+| the radio's own modules | `program/library/*.mjs` |
+| the lanes | `radio/topics.txt` |
+| what the day channel plays first | `radio/rotation.txt` |
+| the channels | `radio/channels.txt` |
+| songs imported from before the radio | `radio/imports.txt` |
+| the tests | `quiz/*.test.mjs` |
+
+The commands are thin: they wire the ceremonies in `module/` to files, config
+and the GPU. The logic that matters lives in `program/library/`.
+
+**Two folders are called `radio/`, and they are not the same thing:**
+
+| Folder | Tracked here? | What it holds |
+| --- | --- | --- |
+| `radio/` (in this repo) | yes | the curated config: lanes, rotation, channels, imports |
+| `$RADIO/` (`$PYA_RADIO_CATALOGUE/..`) | no, runtime | `audio/` the mp3s, `lyrics/` the sheets and words |
+
+`$RADIO` is `/home/htaf/pyac/pyash/radio` on this machine. If a command seems
+to find no songs, the first thing to check is `PYA_RADIO_CATALOGUE` — a wrong
+value scans an empty folder and reports zero songs rather than an error.
+
+---
+
+## 3. Running it
+
+Run from the **pyash root**, not from this folder:
+
+```sh
+cd /home/htaf/pyac/pyash-dev          # the pyash checkout this house lives in
+```
+
+That is the convention: this house is a checkout under `world/house/`, and both
+the config surface and the interpreter belong to pyash above it.
+
+```sh
+# 1. the tests — run these before and after any change (~15 s)
+node --test world/house/radio/quiz/*.test.mjs
+
+# 2. write lyrics for one lane (needs the channeling corpus and a model)
+node world/house/radio/command/yiniana_lyrics_chain.mjs peace <radioDir>
+
+# 3. render one song (needs ComfyUI + the GPU housekeeper)
+PYA_RADIO_CATALOGUE=/home/htaf/pyac/pyash/radio/audio \
+  node world/house/radio/command/yiniana_producer.mjs
+
+# 4. the station
+node world/house/radio/command/yiniana_radio.mjs
+#    then GET http://127.0.0.1:8090/?channel=night
+
+# 5. hear songs that have no transcript yet
+PYA_RADIO_CATALOGUE=/home/htaf/pyac/pyash/radio/audio \
+  node world/house/radio/command/yiniana_transcribe_catalogue.mjs
+```
+
+The station and the producer run as systemd user units:
+`systemctl --user status yiniana-radio.service yiniana-radio-producer.service`.
+
+---
+
+## 4. The two generators you will care about
+
+### Lyrics: how a sheet is written
+
+A sheet is written three steps deep, and each step is a separate artifact on
+disk. Understanding that layout is most of understanding the generator.
+
+The lyrics folder is **beside the catalogue**, which is runtime data outside this
+repository. With `PYA_RADIO_CATALOGUE=/home/htaf/pyac/pyash/radio/audio`, the
+lyrics are in `/home/htaf/pyac/pyash/radio/lyrics/`:
+
+```
+$RADIO/lyrics/source-<topic>.txt      step 1  excerpts grepped from the corpus
+$RADIO/lyrics/teaching-<topic>.txt    step 2  the learn card (a distilled brief)
+$RADIO/lyrics/song-<topic>.txt        step 3  the sheet: [Verse] / [Chorus] lines
+$RADIO/lyrics/name-<topic>.txt                the song's title
+$RADIO/lyrics/song-<topic>.srt                the words the house heard, with times
+$RADIO/lyrics/song-<topic>.aligned.srt        the sheet's lines placed on that hearing
+```
+
+`$RADIO/lyrics/song-night-<topic>.*` is a slow channel's own copy of the words,
+timed by its own hearing.
+
+**Step 1–2** are `command/yiniana_lyrics_chain.mjs`. It greps the topic out of
+`/home/htaf/channelingtxt` into a source file, then distils that into a learn
+card. A card that already fits is reused — the card is the slow part, so it is
+never written twice.
+
+**Step 3** is the hymn refinery: `module/hymn_manuscript.pya`. It writes one
+section at a time (verse, verse, chorus, verse, chorus, bridge, chorus, outro),
+and each section goes through a verify-and-retry loop with an LLM judge. It is a
+pyash **refinery**: a ceremony with checks that retries itself. See
+`documentation/hymn-manuscript-refinery.md` for the section targets, the gates,
+and why the section tags must be spelled `[Verse]` / `[Chorus]` exactly.
+
+Two entry points, and the difference matters:
+
+- `examples/yiniana-radio-hymn.pya` — from an existing learn card. This is what
+  the producer uses when a card is present.
+- `examples/yiniana-radio-lyrics.pya` — the full chain, all three steps.
+
+**A slow channel does not write a different sheet.** It *copies* the lane's
+sheet into its own voice (`song-night-<topic>.txt`) so the song is timed by its
+own hearing. So a night sheet and a day sheet carry the same words.
+
+### Songs: how a render becomes a published song
+
+`command/yiniana_producer.mjs`. One run publishes one song, unless looping.
+
+1. **Pick the work.** `buildWorkList` — every lane of every channel that has no
+   song yet. The catalogue folder is the truth: a file that exists is done.
+2. **Ensure the sheet.** Write it if missing (see above).
+3. **Name the song** before it is sung, from the sheet, into `name-<topic>.txt`.
+4. **Render seeds.** `music_comfyui_runner.mjs` through the GPU housekeeper,
+   one job at a time. Each seed is a whole render.
+5. **Hear it.** The hear lane (`examples/yiniana-radio-hear.pya`) transcribes
+   the render; `yiniana_lyric_recovery.mjs` scores how much of the sheet's
+   n-grams came back.
+6. **Choose the winner.** The seed that carries the most words, above
+   `radio producer min recovery` (10%).
+7. **Publish.** Copy beside the catalogue, tag it, keep its words, align the
+   sheet to what was heard, rename into place.
+
+**Length is derived, not chosen.** `program/library/length.mjs` sets a song's
+length from its word count and the channel's tempo. The configured
+`radio producer durations` is a *ceiling*, and the default 240 s ceiling is
+measured: ACE-Step XL turbo sings at 175 s and 240 s and comes back
+**instrumental at 282 s**. If you raise the ceiling past that, songs lose their
+voice — and nothing errors, you just get music. That is the single most
+surprising trap in this repository.
+
+**The words on the page** come from `program/library/ticker.mjs`: the house's
+alignment first, then the placement of sheet lines on heard words, then an
+even spread. The raw ASR is never shown to a listener.
+
+### The station
+
+`command/yiniana_radio.mjs` serves each channel as a plain mp3
+(`/<channel>.mp3`), plus `/playlist.json`, `/lyrics.json`, `/events` (SSE),
+`/listen/<name>` (a song in the page's player) and `/song/<name>` (a download).
+It rescans the catalogue every few seconds, so a new song joins without a
+restart. A channel is one line of `radio/channels.txt`:
+
+```
+<name> | <engine> | <bpm> | <style> | <lane>, <lane>, ...
+```
+
+`*` means every lane. The first channel is the default and plays
+`radio/rotation.txt` first.
+
+---
+
+## 5. Conventions that will bite you
+
+From pyash's `AGENTS.md`, plus what is specific here:
+
+- **No Python.** `.pya` and Node `.mjs` only.
+- **`.pya` files carry no `//` comments** — a comment line is parsed as a
+  sentence and its last word becomes the mood. Use quoted `text` facts.
+- **One verb family per file**; ESM, 2-space indent, trailing semicolons,
+  double quotes, camelCase.
+- **A quiz for every new code path**, happy and guard. The house has 205 tests
+  across 21 files and the whole suite runs in about 10 seconds, so there is no
+  excuse for skipping it.
+- **Do not loosen the alignment gate.** The 0.350 document-anchor coverage in
+  `command/lyrics_to_srt_from_timing.mjs` (pyash) protects the karaoke videos.
+  The radio's placement is a separate path with its own bar. Respect a refusal.
+- **Commit with a short imperative lower-case subject**, and push.
+- Prefer config facts over new CLI flags.
+- GPU work goes through the GPU housekeeper, one heavy job at a time.
+
+---
+
+## 6. Changing things: the usual jobs
+
+**Add a lane.** Add the word to `radio/topics.txt`. The producer picks it up on
+the next run. For a slow channel, also add it to the night line of
+`radio/channels.txt`.
+
+**Add a channel.** Add a line to `radio/channels.txt`. The engine is the voice:
+its songs are `<engine>-<topic>.mp3` and carry their own sheet.
+
+**Re-render a song.** Delete its file from the catalogue folder (the producer
+treats a missing file as work to do), then run the producer. Prefer moving it
+aside over deleting.
+
+**Change how lyrics are written.** `module/hymn_manuscript.pya` — section
+prompts and the check series at the bottom of the file. Every new path needs a
+quiz in `quiz/`.
+
+**Change song length.** `program/library/length.mjs`. Read the ceiling note
+above first.
+
+**Change what a listener sees.** `program/library/page.mjs` (the page) and
+`program/library/ticker.mjs` (which line is now).
+
+---
+
+## 7. Checking your work
+
+```sh
+# the house's own tests — the minimum bar
+node --test world/house/radio/quiz/*.test.mjs
+
+# pyash's suite, when you touched a shared module
+cd /home/htaf/pyac/pyash-dev && node --test quiz/*.mjs
+
+# does this house still reach pyash correctly?
+node command/check_house_api.mjs
+
+# is the station still up and playing?
+curl -s http://127.0.0.1:8090/status.json?channel=night
+```
+
+If you touched a `.pya` example, `node command/vocab_suggest.mjs` against it,
+and run `node command/check_doc_prose.mjs` after editing documentation.
+
+---
+
+## 8. The one thing not to break
+
+The house reaches pyash by **climbing four levels**: `../../../../program/...`.
+That relative climb is the contract `command/check_house_api.mjs` checks, and it
+is why the tests run from the pyash root. Commands that pyash runs for the house
+are named from the pyash root instead, which `program/library/roots.mjs` works
+out from the house's own place. If you move files, those two mechanisms are what
+you must keep working.

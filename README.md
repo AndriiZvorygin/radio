@@ -8,20 +8,25 @@ Everything specific to the radio lives here. Pyash above it keeps only what is
 general: the interpreter, the configuration surface, the runners that call the
 GPU housekeeper, and the text helpers that other houses also use.
 
+**Working here for the first time? Read [`AGENTS.md`](./AGENTS.md).** It has the
+orientation, the two generators step by step, the conventions, the usual jobs, and
+the one measured trap that silently ruins renders.
+
 ## What is here
 
 | Folder | What it holds |
 | --- | --- |
-| `program/library/` | the radio's own modules: the catalogue, the station, the ticker, the tempo, the channels, the page, the mp3 and the id3 readers |
+| `program/library/` | the radio's own modules: the catalogue, the station, the ticker, the tempo, the channels, the page, the mp3 and the id3 readers, and `roots.mjs` which finds pyash |
 | `command/` | the commands: the station, the producer, the transcribe pass, the song import, the tagger, the lyrics chain |
 | `module/` | the pyash ceremonies the commands drive (`radio_*.pya`, `hymn_manuscript.pya`) |
 | `examples/` | the pyash programs those ceremonies are run as |
-| `quiz/` | the tests for all of it |
-| `radio/` | the data: the lanes, the rotation, the channels and the import manifest |
-| `documentation/` | how the station and the hymn refinery work |
+| `quiz/` | the tests: 205 of them, about 10 seconds |
+| `radio/` | the curated config: the lanes, the rotation, the channels and the import manifest |
+| `documentation/` | the station and the chain (`zvorygin-radio.md`), the lyric refinery (`hymn-manuscript-refinery.md`) |
 
-The songs themselves are not here. The catalogue is runtime data, kept outside
-the repository at `radio/audio/`, and named by `PYA_RADIO_CATALOGUE`.
+The songs are not here. The catalogue and the lyrics are runtime data outside
+the repository, named by `PYA_RADIO_CATALOGUE` — see `AGENTS.md` §2, which
+explains the two different folders both called `radio`.
 
 ## Running it
 

@@ -2,7 +2,7 @@ from filename "../module/hymn_manuscript.pya" to name hymn manuscript be import 
 
 ob ve text text topic text text radio_dir be input ya
 
-ob text "node command/yiniana_lyrics_chain.mjs " to name radio helper command be plus do
+ob text "node world/house/radio/command/yiniana_lyrics_chain.mjs " to name radio helper command be plus do
 ob name text topic to name radio helper command be plus do
 ob text " " to name radio helper command be plus do
 ob name text radio_dir to name radio helper command be plus do
@@ -23,6 +23,6 @@ ob text ".txt" to name radio song path be plus do
 su name radio song filename ob name text radio song path to name filename radio song filename be filename do
 su name radio song artifact ob name text radio song out to filename of ob of radio song filename be write do
 
-ob text "node command/yiniana_lyrics_chain.mjs --verify-song " to name radio verify command be plus do
+ob text "node world/house/radio/command/yiniana_lyrics_chain.mjs --verify-song " to name radio verify command be plus do
 ob name text radio song path to name radio verify command be plus do
 ob name text radio verify command be command do

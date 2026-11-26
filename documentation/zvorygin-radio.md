@@ -19,17 +19,17 @@ folded back into pyash, because pyash already owns every step of it.
 ## 2. Surfaces
 
 - Helper command: `command/yiniana_lyrics_chain.mjs` — steps 1 and 2, plus the song verifier.
-- Program: `examples/pyash/yiniana-radio-lyrics.pya` — all three steps, wired as pyash sentences.
+- Program: `examples/yiniana-radio-lyrics.pya` — all three steps, wired as pyash sentences.
 - Station command: `command/yiniana_radio.mjs` — the radio stage, the http stream.
-- Station program: `examples/pyash/yiniana-radio.pya` — the station, wired as pyash sentences.
+- Station program: `examples/yiniana-radio.pya` — the station, wired as pyash sentences.
 - Producer command: `command/yiniana_producer.mjs` — the songs the station is missing.
-- Producer program: `examples/pyash/yiniana-radio-producer.pya` — the producer, wired as pyash sentences.
+- Producer program: `examples/yiniana-radio-producer.pya` — the producer, wired as pyash sentences.
 - Tag command: `command/yiniana_tag_catalogue.mjs` — the tags a player reads on every song of the catalogue.
-- Tag program: `examples/pyash/yiniana-radio-tags.pya` — the tags, wired as pyash sentences.
+- Tag program: `examples/yiniana-radio-tags.pya` — the tags, wired as pyash sentences.
 - Transcript command: `command/yiniana_transcribe_catalogue.mjs` — the words the house heard, kept with the songs.
-- Transcript program: `examples/pyash/yiniana-radio-transcribe.pya` — the transcripts, wired as pyash sentences.
+- Transcript program: `examples/yiniana-radio-transcribe.pya` — the transcripts, wired as pyash sentences.
 - Name command: `command/extract_song_name.mjs` — the name the mind gave a song, read back as a title.
-- Name program: `examples/pyash/yiniana-radio-song-name.pya` — the name of a song, wired as pyash sentences.
+- Name program: `examples/yiniana-radio-song-name.pya` — the name of a song, wired as pyash sentences.
 - Hook command: `command/song_hook.mjs` — the line a song sings again in every chorus.
 - Lanes: `radio/topics.txt` — the curated topic rotation.
 - Music engines: `music/comfyui/audio_ace_step_1_5_xl_turbo.*`, `music/comfyui/audio_yue2_own_melody.*`.
@@ -206,7 +206,7 @@ spelled changes the render.
 ```sh
 cd /home/htaf/pyac/pyash
 PYA_GPU_MIND_QUEUE=truth PYA_GPU_HOUSEKEEPER_URL=http://localhost:18886 \
-  node command/run_pya_program.mjs examples/pyash/yiniana-radio-lyrics.pya \
+  node command/run_pya_program.mjs examples/yiniana-radio-lyrics.pya \
   ob text dignity to name topic ya ob text radio to name radio_dir
 ```
 
@@ -370,20 +370,20 @@ station is a few hundred lines of Node and a small frame reader.
 
 ### The pieces
 
-- `program/library/radio/mp3.mjs` — the frame reader: frame headers, duration, frame clock.
-- `program/library/radio/id3.mjs` — the tag at the head of a file: the title a song carries, the tags a player reads, written and read.
-- `program/library/radio/tags.mjs` — the tags of a song: who made it, what it belongs to, the day the audio was made, and the stamping of the songs of the catalogue.
-- `program/library/radio/ticker.mjs` — the words of a song and the time they are sung: the transcript, the alignment, the placement, the sheet it falls back to, and the line that is sung now.
-- `program/library/radio/placement.mjs` — the placement of the words of a sheet on the words that were heard: every line put where its own words were sung.
-- `program/library/radio/catalogue.mjs` — the catalogue scan: which files are playable, which engine and topic each one carries, which lyric sheet belongs to it.
-- `program/library/radio/channels.mjs` — the channels: the programmes of the station, the contract of each and the order it plays in.
-- `program/library/radio/rotation.mjs` — the rotation: the lanes, the engines, the names the station is contracted to play.
-- `program/library/radio/station.mjs` — the programme: the loop, the fan-out to listeners, the now playing state.
-- `program/library/radio/tempo.mjs` — the pace of a song, measured from the song itself.
-- `program/library/radio/page.mjs` — the station page.
+- `program/library/mp3.mjs` — the frame reader: frame headers, duration, frame clock.
+- `program/library/id3.mjs` — the tag at the head of a file: the title a song carries, the tags a player reads, written and read.
+- `program/library/tags.mjs` — the tags of a song: who made it, what it belongs to, the day the audio was made, and the stamping of the songs of the catalogue.
+- `program/library/ticker.mjs` — the words of a song and the time they are sung: the transcript, the alignment, the placement, the sheet it falls back to, and the line that is sung now.
+- `program/library/placement.mjs` — the placement of the words of a sheet on the words that were heard: every line put where its own words were sung.
+- `program/library/catalogue.mjs` — the catalogue scan: which files are playable, which engine and topic each one carries, which lyric sheet belongs to it.
+- `program/library/channels.mjs` — the channels: the programmes of the station, the contract of each and the order it plays in.
+- `program/library/rotation.mjs` — the rotation: the lanes, the engines, the names the station is contracted to play.
+- `program/library/station.mjs` — the programme: the loop, the fan-out to listeners, the now playing state.
+- `program/library/tempo.mjs` — the pace of a song, measured from the song itself.
+- `program/library/page.mjs` — the station page.
 - `command/yiniana_radio.mjs` — the server.
 - `module/radio_station.pya` — the pyash ceremony `radio station serve`.
-- `examples/pyash/yiniana-radio.pya` — the example wiring.
+- `examples/yiniana-radio.pya` — the example wiring.
 - `quiz/yiniana_radio.test.mjs` — the quiz for all of the above.
 
 ### The shape of the stream
@@ -520,7 +520,7 @@ for keeps the lane, and the station says so.
 
 ```sh
 cd /home/htaf/pyac/pyash-dev
-node command/run_pya_program.mjs examples/pyash/yiniana-radio-song-name.pya \
+node command/run_pya_program.mjs examples/yiniana-radio-song-name.pya \
   ob filename /home/htaf/pyac/pyash/radio/lyrics/song-presence.txt to name sheet ya \
   ob filename /tmp/name.txt to name target
 ```
@@ -559,7 +559,7 @@ PYA_RADIO_CATALOGUE=/home/htaf/pyac/pyash/radio/audio \
 or, as pyash sentences:
 
 ```sh
-node command/run_pya_program.mjs examples/pyash/yiniana-radio-tags.pya
+node command/run_pya_program.mjs examples/yiniana-radio-tags.pya
 ```
 
 The tag is written in front of the same audio the station plays, and the
@@ -600,7 +600,7 @@ never sang is left out, because a listener should not read words that are not
 being sung. A song that sings its verses in another order than the sheet is
 placed in the order it was sung.
 
-This is the work of `program/library/radio/placement.mjs`, and it is what the
+This is the work of `program/library/placement.mjs`, and it is what the
 route reports as `source: "song"`.
 
 #### The words in step with the music
@@ -658,7 +658,7 @@ PYA_RADIO_CATALOGUE=/home/htaf/pyac/pyash/radio/audio \
 or, as pyash sentences:
 
 ```sh
-node command/run_pya_program.mjs examples/pyash/yiniana-radio-transcribe.pya
+node command/run_pya_program.mjs examples/yiniana-radio-transcribe.pya
 ```
 
 It walks the catalogue, listens to the songs that have no transcript, and
@@ -766,7 +766,7 @@ node command/yiniana_radio.mjs
 or, as pyash sentences:
 
 ```sh
-node command/run_pya_program.mjs examples/pyash/yiniana-radio.pya
+node command/run_pya_program.mjs examples/yiniana-radio.pya
 ```
 
 Then tune in with any player:
@@ -909,7 +909,7 @@ and are timed apart.
 
 ### The pace of a channel
 
-The pace of a song is measured, not hoped for. `program/library/radio/tempo.mjs`
+The pace of a song is measured, not hoped for. `program/library/tempo.mjs`
 decodes the audio, counts the strength of every onset, and finds the beat the
 onsets agree on. The producer measures every render it makes and says what it
 found, so a channel that asked for a slow song can be checked against the song
@@ -931,7 +931,7 @@ The station plays what has been rendered. The producer is what makes more.
 
 - `command/yiniana_producer.mjs` — the producer.
 - `module/radio_producer.pya` — the ceremony `radio producer run`.
-- `examples/pyash/yiniana-radio-producer.pya` — the example wiring.
+- `examples/yiniana-radio-producer.pya` — the example wiring.
 - `quiz/yiniana_producer.test.mjs` — the quiz.
 
 ### What one run does
@@ -1056,7 +1056,7 @@ node command/yiniana_producer.mjs
 or, as pyash sentences:
 
 ```sh
-node command/run_pya_program.mjs examples/pyash/yiniana-radio-producer.pya
+node command/run_pya_program.mjs examples/yiniana-radio-producer.pya
 ```
 
 It runs as a systemd service, `yiniana-radio-producer.service`, in loop mode:
@@ -1140,7 +1140,7 @@ PYA_RADIO_CATALOGUE=/home/htaf/pyac/pyash/radio/audio \
 or, as pyash sentences:
 
 ```sh
-node command/run_pya_program.mjs examples/pyash/yiniana-radio-import.pya
+node command/run_pya_program.mjs examples/yiniana-radio-import.pya
 ```
 
 The import is idempotent: a song that is already in the catalogue is left

@@ -10,8 +10,8 @@
 // because it needs the hymn manuscript ceremony.
 //
 // Usage:
-//   node command/yiniana_lyrics_chain.mjs <topic> [radioDir]
-//   node command/yiniana_lyrics_chain.mjs --verify-song <songPath>
+//   node world/house/radio/command/yiniana_lyrics_chain.mjs <topic> [radioDir]
+//   node world/house/radio/command/yiniana_lyrics_chain.mjs --verify-song <songPath>
 //
 // The topic is a single word by contract; the curated list in radio/topics.txt
 // keeps it that way so the pyash program and this helper agree on file names.
