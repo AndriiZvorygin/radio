@@ -28,4 +28,4 @@ day | ace-step | 128 | - | *
 # song is as long as its words take to sing, so a dense sheet forced into a
 # slow channel is a song that rushes: those renders were moved to the day
 # programme, where their density is the pace the channel already keeps.
-night | night | 75 | plain Mennonite hymn, natural male lead, soft female response, slow acoustic hymn, call and response, clear dry vocals, 75 bpm | god-remembers, silence, prayer, grace
+night | night | 75 | plain Mennonite hymn, natural male lead, soft female response, slow acoustic hymn, call and response, clear dry vocals, 75 bpm | god-remembers, silence, prayer, grace, meditation

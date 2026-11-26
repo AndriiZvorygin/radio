@@ -164,6 +164,15 @@ measured: ACE-Step XL turbo sings at 175 s and 240 s and comes back
 voice — and nothing errors, you just get music. That is the single most
 surprising trap in this repository.
 
+**A song is named from its own words.** Not from its lane: a listener sees
+"Choose Calm Acceptance over Angry Release of Fire", never "Anger".
+`module/radio_song_name.pya` asks the mind for the line the song repeats,
+shortened to its heart; `command/extract_song_name.mjs` reads it back as a title
+and throws away the mind's chatter. The name is kept in `name-<topic>.txt` and
+stamped into the mp3's ID3 tag, which is what the page shows. A song with no
+name file shows its lane title-cased — so if you see a bare one-word title on the
+station, that song predates the naming and should be given a name (see §6).
+
 **The words on the page** come from `program/library/ticker.mjs`: the house's
 alignment first, then the placement of sheet lines on heard words, then an
 even spread. The raw ASR is never shown to a listener.
@@ -211,6 +220,19 @@ restart. A channel is one line of `radio/channels.txt`:
 `*` means every lane. The first channel is the default and plays
 `radio/rotation.txt` first.
 
+**The stream keeps a lead.** `program/library/station.mjs` holds the last
+`LEAD_SECONDS` (a minute) of audio and hands it to a listener the moment they
+connect. That is what lets a phone walk between wifi zones without the music
+stopping: the browser already holds the minute. A listener who joins mid-song
+starts where the station is, with a full buffer — it is a broadcast, so they do
+not hear the start of the song.
+
+**Two players, on purpose.** The page shows a plain play/pause button for the
+live stream and hides the native `<audio>` player: a broadcast has no position
+to scrub to, and a seek bar on an endless stream is a lie. Clicking *Listen* on
+a catalogue song swaps in the native player, where seeking is exactly what a
+listener wants. `showMode()` is the single place that decides which is visible.
+
 ---
 
 ## 5. Conventions that will bite you
@@ -256,6 +278,18 @@ above first.
 
 **Change what a listener sees.** `program/library/page.mjs` (the page) and
 `program/library/ticker.mjs` (which line is now).
+
+**Name a song that only shows its lane.** Run the naming ceremony against the
+sheet, then stamp the tag into the audio — both are what the producer does:
+
+```sh
+node command/run_pya_program.mjs world/house/radio/examples/yiniana-radio-song-name.pya \
+  ob filename "$RADIO/lyrics/song-<topic>.txt" to name sheet ya \
+  ob filename "$RADIO/lyrics/name-<topic>.txt" to name target
+```
+
+then re-run the tagger (`yiniana_tag_catalogue.mjs`) so the mp3 carries the name.
+The station rescans and shows it without a restart.
 
 ---
 

@@ -3,17 +3,30 @@ import { EventEmitter } from "node:events";
 
 import { downloadUrlFor } from "./download.mjs";
 
-// A client that cannot keep up is dropped rather than allowed to hold the
-// station back. The threshold is generous: it covers a slow network for
-// several seconds of audio.
-const MAX_CLIENT_BUFFER_BYTES = 4 * 1024 * 1024;
-
 // The station hands the listeners audio in pieces of about this size. Small
 // pieces keep the pacing honest: the audio the station has sent runs ahead of
 // the clock of the station by the size of one piece, and a listener reads the
 // words against the audio that has reached them. Large ones keep the socket
 // quiet.
 const PIECE_BYTES = 8 * 1024;
+
+// How far the audio the station sends runs ahead of the clock it keeps.
+//
+// A listener on a phone walks between wifi zones, and the radio must not stop
+// when a network blinks. The station therefore sends the audio of the next
+// minute early: a listener who loses the network for a moment keeps hearing the
+// buffer they already have, and the words stay on the audio they are hearing
+// rather than on what the station was sending.
+//
+// The lead is bounded and honest. It is measured against the clock of the
+// station and never against the wall clock, so the programme still advances at
+// the pace of the music; only the sending runs early.
+const LEAD_SECONDS = 60;
+
+// The most audio a client may be behind before it is dropped. The lead is kept
+// as a buffer on the client, so this is generous: it covers a lead plus a slow
+// network for several seconds.
+const MAX_CLIENT_BUFFER_BYTES = 8 * 1024 * 1024;
 
 // The programme the station keeps in mind: the songs that went out, and when
 // they went out. A listener needs it to know which song the audio they hear
@@ -50,7 +63,7 @@ export function shuffleTracks(tracks = [], random = Math.random) {
  * clock, so the station keeps playing whether or not anyone is listening, and
  * a listener who tunes in late joins the song that is playing.
  */
-export function createRadioStation({ tracks = [], gapMs = 500, now = () => Date.now(), random = Math.random } = {}) {
+export function createRadioStation({ tracks = [], gapMs = 500, leadSeconds = LEAD_SECONDS, now = () => Date.now(), random = Math.random } = {}) {
   const emitter = new EventEmitter();
   const clients = new Set();
   let playlist = Array.isArray(tracks) ? tracks.filter(Boolean) : [];
@@ -109,7 +122,26 @@ export function createRadioStation({ tracks = [], gapMs = 500, now = () => Date.
     }
   }
 
-  function fanOut(chunk) {
+  // The audio of the last minute, kept so a listener who joins is given it at
+  // once. This is the buffer a listener walks between wifi zones with: the
+  // browser holds the minute, so a network that blinks does not stop the music.
+  // A song is bounded, so the ring empties at a song boundary and the listener
+  // re-buffers from the next song.
+  let recent = [];
+  let recentSeconds = 0;
+  const lead = Math.max(0, Number(leadSeconds) || 0);
+
+  function remember(start, end, chunk) {
+    if (!lead) return;
+    recent.push({ start, end, chunk });
+    recentSeconds += end - start;
+    while (recent.length > 1 && recentSeconds - (recent[0].end - recent[0].start) >= lead) {
+      const dropped = recent.shift();
+      recentSeconds -= dropped.end - dropped.start;
+    }
+  }
+
+  function fanOut(chunk, start, end) {
     for (const client of [...clients]) {
       if (client.destroyed || client.writableEnded) {
         clients.delete(client);
@@ -121,6 +153,7 @@ export function createRadioStation({ tracks = [], gapMs = 500, now = () => Date.
       }
       client.write(chunk);
     }
+    if (Number.isFinite(start) && Number.isFinite(end) && end > start) remember(start, end, chunk);
   }
 
   async function playCurrent() {
@@ -163,8 +196,10 @@ export function createRadioStation({ tracks = [], gapMs = 500, now = () => Date.
       // Without a frame clock the station falls back to the measured length of
       // the track: the audio is written once and the station waits out the
       // rest of the song.
-      fanOut(buffer.subarray(track.dataOffset ?? 0));
-      contentSeconds = entry.contentStart + Number(track.durationSeconds ?? 0);
+      const songStart = entry.contentStart;
+      const songEnd = songStart + Number(track.durationSeconds ?? 0);
+      fanOut(buffer.subarray(track.dataOffset ?? 0), songStart, songEnd);
+      contentSeconds = songEnd;
       entry.contentEnd = contentSeconds;
       await sleep(Math.max(0, (Number(track.durationSeconds ?? 0) - 0.05) * 1000));
       advance();
@@ -181,11 +216,13 @@ export function createRadioStation({ tracks = [], gapMs = 500, now = () => Date.
       pieces.push(buffer.subarray(begin, end));
       pieceBytes += end - begin;
       if (pieceBytes < PIECE_BYTES && frame + 1 < offsets.length) continue;
-      fanOut(Buffer.concat(pieces, pieceBytes));
+      const pieceStart = contentSeconds;
+      const pieceEnd = entry.contentStart + (frame + 1) * frameSeconds;
+      fanOut(Buffer.concat(pieces, pieceBytes), pieceStart, pieceEnd);
       pieces = [];
       pieceBytes = 0;
       // The audio that has gone out is the clock the words are timed against.
-      contentSeconds = entry.contentStart + (frame + 1) * frameSeconds;
+      contentSeconds = pieceEnd;
       entry.contentEnd = contentSeconds;
       const due = started + (frame + 1) * frameSeconds * 1000;
       const wait = due - now();
@@ -214,6 +251,15 @@ export function createRadioStation({ tracks = [], gapMs = 500, now = () => Date.
     };
     client.on("close", leave);
     client.on("error", leave);
+    // A listener who joins is handed the audio of the last minute at once, so
+    // their player starts with a full buffer instead of waiting for the station
+    // to send the next piece. This is what keeps the radio playing across a
+    // blink in the network: the browser already holds the minute.
+    for (const piece of recent) {
+      if (client.destroyed || client.writableEnded) break;
+      if (client.writableLength > MAX_CLIENT_BUFFER_BYTES) break;
+      client.write(piece.chunk);
+    }
     return leave;
   }
 

@@ -81,6 +81,14 @@ export function renderStationPage({ stationName = "Radio", channels = [], channe
            background: #d8a657; color: #17140e; font-size: 1rem; font-weight: 600; cursor: pointer; }
   button:hover { background: #e6b76e; }
   audio { width: 100%; margin-top: 1.25rem; }
+  /* The live stream has no seek: a listener cannot scrub a broadcast, and a
+     seek bar on an endless stream shows a position that means nothing. The
+     station is played with a plain button instead; a chosen song keeps the
+     native player, where seeking is exactly what a listener wants. */
+  .live { display: flex; gap: .6rem; align-items: center; margin-top: 1.25rem; }
+  .live button { margin: 0; padding: .6rem 1.3rem; }
+  .live .live-state { color: #8b8f9c; font-size: .85rem; }
+  .live .live-state.live-on { color: #d8a657; }
   h2 { margin: 2.5rem 0 .75rem; font-size: 1.05rem; color: #c9c6bf; }
   ol { margin: 0; padding-left: 1.2rem; }
   li { margin: .35rem 0; color: #b9b6af; }
@@ -135,7 +143,14 @@ ${picker}
       <button id="tune" type="button">Tune in</button>
       <span class="state" id="mode-state">Listening to the station</span>
     </div>
-    <audio id="player" controls preload="none" src="${streamUrl}"></audio>
+    <!-- The live radio: a plain play/pause, no seek. A broadcast has no
+         position to scrub to, and a seek bar on an endless stream is a lie. -->
+    <div class="live" id="live">
+      <button id="live-toggle" type="button" aria-pressed="false">Play the station</button>
+      <span class="live-state" id="live-state">Paused</span>
+    </div>
+    <!-- A chosen song: the native player, where seeking is what a listener wants. -->
+    <audio id="player" controls preload="none" src="${streamUrl}" hidden></audio>
     <div class="words" id="words"><div class="empty">The words of the song will follow it here.</div></div>
   </section>
   <div class="ticker" id="ticker">
@@ -160,6 +175,9 @@ ${picker}
   const tickerRun = document.getElementById("ticker-run");
   const modeState = document.getElementById("mode-state");
   const tuneButton = document.getElementById("tune");
+  const liveBox = document.getElementById("live");
+  const liveToggle = document.getElementById("live-toggle");
+  const liveState = document.getElementById("live-state");
 
   // The channel the listener asked for. The page is a page of one channel,
   // and the channel is named in the address.
@@ -209,6 +227,12 @@ ${picker}
   function showMode() {
     const chosen = stationMusic.mode === "song";
     tuneButton.setAttribute("aria-pressed", chosen ? "false" : "true");
+    // The live radio is a button; a chosen song is the native player. Only one
+    // is on the page at a time, so a listener never sees a seek bar on a
+    // broadcast.
+    liveBox.hidden = chosen;
+    player.hidden = !chosen;
+    showLiveState();
     if (!modeState) return;
     modeState.replaceChildren();
     if (chosen) {
@@ -220,6 +244,36 @@ ${picker}
     }
     modeState.textContent = "Listening to the station";
   }
+
+  // The live button says whether the station is playing, because a broadcast
+  // has no position to show: it is on or it is off.
+  function showLiveState() {
+    const on = Boolean(hasPlayed) && !player.paused && stationMusic.mode === "station";
+    liveToggle.textContent = on ? "Pause the station" : "Play the station";
+    liveToggle.setAttribute("aria-pressed", on ? "true" : "false");
+    if (liveState) {
+      liveState.textContent = on ? "Live" : "Paused";
+      liveState.className = on ? "live-state live-on" : "live-state";
+    }
+  }
+
+  liveToggle.addEventListener("click", async () => {
+    if (stationMusic.mode === "song") {
+      await tuneIn();
+      return;
+    }
+    if (!player.paused) {
+      player.pause();
+      showLiveState();
+      return;
+    }
+    try {
+      await player.play();
+    } catch (error) {
+      // a browser that will not start the audio until the listener asks again
+    }
+    showLiveState();
+  });
 
   // A song out of the catalogue: the player leaves the station and plays that
   // song, and the words follow the song the listener chose.
@@ -465,7 +519,12 @@ ${picker}
 
   player.addEventListener("playing", () => {
     hasPlayed = true;
+    showLiveState();
   });
+
+  // The live button follows the player, so a pause the browser made on its own
+  // (a phone locking, a route change) is shown as paused rather than as live.
+  player.addEventListener("pause", showLiveState);
 
   // A song of the catalogue ends where it ends. The player then has nothing
   // left to play, so it returns to the station: the radio picks up where the

@@ -380,11 +380,53 @@ test("the station plays every song of the rotation before it plays one twice", a
   );
 });
 
+test("a listener who joins is given the audio already sent", async () => {
+  const root = await makeTempDir();
+  const track = await writeTrack(root, "ace-step-dignity.mp3", { frames: 40 });
+  const station = createRadioStation({ tracks: [track], gapMs: 0 });
+  station.start();
+  // Let the station send some audio to nobody in particular.
+  await new Promise((resolve) => setTimeout(resolve, 120));
+
+  const late = fakeClient({ writableLength: 0 });
+  station.subscribe(late);
+  assert.ok(late.chunks.length > 0, "a listener who joins gets the audio already sent");
+  assert.ok(
+    bufferBytes(late) > 0,
+    "the buffer a listener joins with is real audio, not an empty write"
+  );
+  station.stop();
+});
+
+test("the audio a listener joins with is bounded by the lead", async () => {
+  const root = await makeTempDir();
+  const track = await writeTrack(root, "ace-step-dignity.mp3", { frames: 400 });
+  // A short lead, so the test does not wait out a real minute. The station keeps
+  // the lead and no more, so a listener who joins late never gets the whole song.
+  const station = createRadioStation({ tracks: [track], gapMs: 0, leadSeconds: 0.5 });
+  station.start();
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+
+  const late = fakeClient({ writableLength: 0 });
+  station.subscribe(late);
+  const joined = bufferBytes(late);
+  assert.ok(joined > 0, "there is a buffer");
+  assert.ok(joined < bufferBytes({ chunks: [Buffer.alloc(400 * 417)] }), "the buffer is a fraction of the song");
+  station.stop();
+});
+
+function bufferBytes(client) {
+  return (client.chunks ?? []).reduce((sum, chunk) => sum + chunk.length, 0);
+}
+
 test("the station drops a listener that cannot keep up", async () => {
   const root = await makeTempDir();
   const track = await writeTrack(root, "ace-step-dignity.mp3", { frames: 40 });
   const station = createRadioStation({ tracks: [track], gapMs: 0 });
-  const slow = fakeClient({ writableLength: 8 * 1024 * 1024 });
+  // A listener whose socket is already backed up past what the station will
+  // hold for it. The station keeps a minute of lead for every listener, so the
+  // threshold is generous and this client is past it.
+  const slow = fakeClient({ writableLength: 64 * 1024 * 1024 });
   station.subscribe(slow);
   station.start();
 
