@@ -22,7 +22,7 @@ import {
   transcriptPathFor,
   withinSong,
   wordPathsFor
-} from "../program/library/radio/ticker.mjs";
+} from "../program/library/ticker.mjs";
 
 const SRT = [
   "1",

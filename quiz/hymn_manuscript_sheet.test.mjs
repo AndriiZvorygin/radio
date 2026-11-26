@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 
-import { parse } from "../program/understand/index.mjs";
-import { interpret } from "../program/bridge/index.mjs";
-import { forget, remember } from "../program/remember/index.mjs";
+import { parse } from "../../../../program/understand/index.mjs";
+import { interpret } from "../../../../program/bridge/index.mjs";
+import { forget, remember } from "../../../../program/remember/index.mjs";
 
 const VERSE_ONE = "We clear our minds to widen holy sight,\nAnd rest as light within the carnival night.";
 const VERSE_TWO = "We step into shadow where the lost wander alone,\nAnd find their hands in ours before they feel unalone.";
@@ -20,7 +20,7 @@ async function run(line) {
 
 async function assembleSheet() {
   forget();
-  await run('from filename "./module/hymn_manuscript.pya" to name hymn manuscript be import do');
+  await run('from filename "./world/house/radio/module/hymn_manuscript.pya" to name hymn manuscript be import do');
   await run(`ob text ${JSON.stringify(VERSE_ONE)} to name text verse one out be text do`);
   await run(`ob text ${JSON.stringify(VERSE_TWO)} to name text verse two out be text do`);
   await run(`ob text ${JSON.stringify(CHORUS)} to name text chorus out be text do`);
@@ -95,7 +95,7 @@ test("hymn sheet assemble repeats the chorus verbatim and turns only the last ch
 });
 
 test("hymn sheet assemble exports the deterministic assembly ceremony", async () => {
-  const text = await fs.readFile("module/hymn_manuscript.pya", "utf8");
+  const text = await fs.readFile("world/house/radio/module/hymn_manuscript.pya", "utf8");
   assert.match(text, /exists su name hymn sheet assemble be export ya/);
   assert.match(text, /su name hymn sheet assemble to name text sheet out be ceremony def/);
   assert.match(text, /su name hymn sheet stage to name text hymn out be hymn sheet assemble do/);

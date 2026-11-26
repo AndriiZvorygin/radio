@@ -17,18 +17,19 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { interpret } from "../program/bridge/index.mjs";
-import { resolveConfigText } from "../program/configure/env.mjs";
-import { findLyricSheet, scanCatalogue } from "../program/library/radio/catalogue.mjs";
-import { alignedPathFor, keepFile, transcriptPathFor } from "../program/library/radio/ticker.mjs";
-import { alignWordsToFile } from "./lyrics_to_srt_from_timing.mjs";
-import { loadDefaultConfig } from "./run_pya_helpers.mjs";
+import { interpret } from "../../../../program/bridge/index.mjs";
+import { resolveConfigText } from "../../../../program/configure/env.mjs";
+import { findLyricSheet, scanCatalogue } from "../program/library/catalogue.mjs";
+import { alignedPathFor, keepFile, transcriptPathFor } from "../program/library/ticker.mjs";
+import { alignWordsToFile } from "../../../../command/lyrics_to_srt_from_timing.mjs";
+import { loadDefaultConfig } from "../../../../command/run_pya_helpers.mjs";
+import { PYASH_ROOT } from "../program/library/roots.mjs";
 
 const DEFAULT_CATALOGUE = "radio/audio";
 
 // The hear lane, asked for the way a pyash program asks: the song in, the words
 // with their times out. The lane chooses the engine.
-export const HEAR_EXAMPLE = "examples/pyash/yiniana-radio-hear.pya";
+export const HEAR_EXAMPLE = "world/house/radio/examples/yiniana-radio-hear.pya";
 
 /**
  * Run a command and wait for it to finish.
@@ -100,7 +101,7 @@ export async function transcribeSong({
     // what to do when the model refuses a chunk. A song is sung, not spoken, so
     // the lane hears it with the engine the house keeps for singing.
     await runCommand(process.execPath, [
-      path.join(repoRoot, "command", "run_pya_program.mjs"),
+      path.join(PYASH_ROOT, "command", "run_pya_program.mjs"),
       HEAR_EXAMPLE,
       "ob", "filename", windowPath, "to", "name", "audio", "ya",
       "ob", "filename", path.join(workDirectory, `${stem}.srt`), "to", "name", "output"

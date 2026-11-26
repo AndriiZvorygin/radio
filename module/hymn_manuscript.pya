@@ -729,7 +729,7 @@ su name hymn hook sieve from text source with text candidates to name text outpu
   ob text "NONE" to name text output be text do
   ob name text hymn hook kept raw from text "/^\\s*NONE\\s*$/i" be resemble then
   su name output ret
-  ob text "node command/filter_hymn_hook_candidates.mjs" fromtext name hymn hook kept raw to name text hymn hook kept filtered be command do
+  ob text "node world/house/radio/command/filter_hymn_hook_candidates.mjs" fromtext name hymn hook kept raw to name text hymn hook kept filtered be command do
   ob name text hymn hook kept filtered from text "/^\\s*NONE\\s*$/i" be resemble then
   ob text "NONE" to name text output be text do
   ob name text hymn hook kept filtered from text "/^\\s*NONE\\s*$/i" be resemble then

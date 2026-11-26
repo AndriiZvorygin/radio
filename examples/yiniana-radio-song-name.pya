@@ -1,4 +1,4 @@
-from filename "../../module/radio_song_name.pya" to name radio song name be import do
+from filename "../module/radio_song_name.pya" to name radio song name be import do
 
 ob ve filename text sheet filename text target be input ya
 

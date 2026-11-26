@@ -14,7 +14,7 @@ import {
   placeSheetLines,
   splitWords,
   wordsRoughlyMatch
-} from "../program/library/radio/placement.mjs";
+} from "../program/library/placement.mjs";
 
 const CUES = [
   { start: 0, end: 4, text: "Darkness births a holy light deep within" },

@@ -19,7 +19,7 @@ import {
   channelSongs,
   parseChannels,
   readChannels
-} from "../program/library/radio/channels.mjs";
+} from "../program/library/channels.mjs";
 
 const CHANNELS = [
   "# the channels of the station",

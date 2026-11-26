@@ -11,7 +11,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { readId3Tags } from "../program/library/radio/id3.mjs";
+import { readId3Tags } from "../program/library/id3.mjs";
 import {
   ALBUM,
   dayOf,
@@ -21,7 +21,7 @@ import {
   stampCatalogue,
   stampSong,
   voiceForEngine
-} from "../program/library/radio/tags.mjs";
+} from "../program/library/tags.mjs";
 
 const FRAME_BYTES = Math.floor((144 * 128000) / 44100);
 

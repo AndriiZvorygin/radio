@@ -21,13 +21,13 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { parse } from "../program/understand/index.mjs";
-import { interpret } from "../program/bridge/index.mjs";
-import { forget } from "../program/remember/index.mjs";
+import { parse } from "../../../../program/understand/index.mjs";
+import { interpret } from "../../../../program/bridge/index.mjs";
+import { forget } from "../../../../program/remember/index.mjs";
 
-import { parseTrackName, scanCatalogue } from "../program/library/radio/catalogue.mjs";
-import { parseImports, pendingImports } from "../program/library/radio/imports.mjs";
-import { readId3Tags } from "../program/library/radio/id3.mjs";
+import { parseTrackName, scanCatalogue } from "../program/library/catalogue.mjs";
+import { parseImports, pendingImports } from "../program/library/imports.mjs";
+import { readId3Tags } from "../program/library/id3.mjs";
 import {
   importSong,
   importSongs,
@@ -269,7 +269,7 @@ test("the station reads the imported song like any other", async () => {
 
 test("the pyash ceremony runs the import command", async () => {
   forget();
-  await run('from filename "./module/radio_import.pya" to name radio import be import do');
+  await run('from filename "./world/house/radio/module/radio_import.pya" to name radio import be import do');
   await run('ob text "printf radio-import-up" to name text radio import command be text do');
 
   const result = await run("su name radio import stage be radio import run do");

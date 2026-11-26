@@ -1,0 +1,8 @@
+# The songs are runtime data, not source.
+#
+# The catalogue lives outside this repository, at pyash's `radio/audio/`, and is
+# named by PYA_RADIO_CATALOGUE. A render in progress is written here first, so
+# it is ignored too: a half-written song is never part of the tree.
+artifacts/
+node_modules/
+*.part

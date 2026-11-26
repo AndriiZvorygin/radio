@@ -6,21 +6,21 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { parse } from "../program/understand/index.mjs";
-import { interpret } from "../program/bridge/index.mjs";
-import { forget, remember } from "../program/remember/index.mjs";
+import { parse } from "../../../../program/understand/index.mjs";
+import { interpret } from "../../../../program/bridge/index.mjs";
+import { forget, remember } from "../../../../program/remember/index.mjs";
 
-import { measureMp3Buffer, parseFrameHeader } from "../program/library/radio/mp3.mjs";
-import { id3v2Size, writeId3Tags } from "../program/library/radio/id3.mjs";
-import { parseTrackName, publicCatalogue, scanCatalogue } from "../program/library/radio/catalogue.mjs";
-import { channelProgrammes, parseChannels } from "../program/library/radio/channels.mjs";
-import { renderStationPage } from "../program/library/radio/page.mjs";
-import { contractNames, contractWithOrder, inContract, orderTracks, parseLanes, parseRotation, readLanes, readRotation } from "../program/library/radio/rotation.mjs";
-import { createRadioStation, shuffleTracks } from "../program/library/radio/station.mjs";
+import { measureMp3Buffer, parseFrameHeader } from "../program/library/mp3.mjs";
+import { id3v2Size, writeId3Tags } from "../program/library/id3.mjs";
+import { parseTrackName, publicCatalogue, scanCatalogue } from "../program/library/catalogue.mjs";
+import { channelProgrammes, parseChannels } from "../program/library/channels.mjs";
+import { renderStationPage } from "../program/library/page.mjs";
+import { contractNames, contractWithOrder, inContract, orderTracks, parseLanes, parseRotation, readLanes, readRotation } from "../program/library/rotation.mjs";
+import { createRadioStation, shuffleTracks } from "../program/library/station.mjs";
 import { createRadioServer, formatHost, publicChannels, stationProgrammes } from "../command/yiniana_radio.mjs";
-import { loadDefaultConfig } from "../command/run_pya_helpers.mjs";
+import { loadDefaultConfig } from "../../../../command/run_pya_helpers.mjs";
 
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
 
 const FRAME_BYTES = Math.floor((144 * 128000) / 44100);
 const FRAME_SECONDS = 1152 / 44100;
@@ -278,7 +278,7 @@ test("the songs that came before the radio play first", () => {
 });
 
 test("the rotation file holds the songs of the house and the order of the lanes", async () => {
-  const order = await readRotation(path.join(REPO_ROOT, "radio", "rotation.txt"));
+  const order = await readRotation(path.join(REPO_ROOT, "world", "house", "radio", "radio", "rotation.txt"));
   assert.ok(order.length > 10, "the house songs are named");
   assert.ok(order.includes("az-god-remembers.mp3"));
   assert.deepEqual(await readRotation("/nowhere/at/all/rotation.txt"), [], "a missing file leaves the order empty");
@@ -617,7 +617,7 @@ test("a malformed request does not take the station down", async () => {
 
 test("the pyash ceremony runs the station command", async () => {
   forget();
-  await run('from filename "./module/radio_station.pya" to name radio station be import do');
+  await run('from filename "./world/house/radio/module/radio_station.pya" to name radio station be import do');
   await run('ob text "printf radio-station-up" to name text radio station command be text do');
 
   const result = await run("su name radio server stage be radio station serve do");

@@ -11,11 +11,11 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { parse } from "../program/understand/index.mjs";
-import { interpret } from "../program/bridge/index.mjs";
-import { forget } from "../program/remember/index.mjs";
+import { parse } from "../../../../program/understand/index.mjs";
+import { interpret } from "../../../../program/bridge/index.mjs";
+import { forget } from "../../../../program/remember/index.mjs";
 
-import { readId3Tags } from "../program/library/radio/id3.mjs";
+import { readId3Tags } from "../program/library/id3.mjs";
 import { readManifestDates, tagCatalogue } from "../command/yiniana_tag_catalogue.mjs";
 
 function syntheticMp3({ frames = 6 } = {}) {
@@ -91,7 +91,7 @@ test("a manifest that is not there leaves the catalogue to its own days", async 
 
 test("the pyash ceremony runs the tag command", async () => {
   forget();
-  await run('from filename "./module/radio_tags.pya" to name radio tags be import do');
+  await run('from filename "./world/house/radio/module/radio_tags.pya" to name radio tags be import do');
   await run('ob text "printf radio-tags-up" to name text radio tags command be text do');
 
   const result = await run("su name radio tags stage be radio tags run do");

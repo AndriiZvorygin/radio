@@ -11,7 +11,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { estimateTempo, measureTempo, onsetStrength, spectrum } from "../program/library/radio/tempo.mjs";
+import { estimateTempo, measureTempo, onsetStrength, spectrum } from "../program/library/tempo.mjs";
 
 const SAMPLE_RATE = 22050;
 

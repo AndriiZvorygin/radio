@@ -14,14 +14,14 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { interpret } from "../program/bridge/index.mjs";
-import { resolveConfigText } from "../program/configure/env.mjs";
-import { parseTrackName } from "../program/library/radio/catalogue.mjs";
-import { parseImports, pendingImports } from "../program/library/radio/imports.mjs";
-import { writeId3Tags } from "../program/library/radio/id3.mjs";
-import { measureMp3Buffer } from "../program/library/radio/mp3.mjs";
-import { fileDay, readSongTags, songTags, stampSong } from "../program/library/radio/tags.mjs";
-import { loadDefaultConfig } from "./run_pya_helpers.mjs";
+import { interpret } from "../../../../program/bridge/index.mjs";
+import { resolveConfigText } from "../../../../program/configure/env.mjs";
+import { parseTrackName } from "../program/library/catalogue.mjs";
+import { parseImports, pendingImports } from "../program/library/imports.mjs";
+import { writeId3Tags } from "../program/library/id3.mjs";
+import { measureMp3Buffer } from "../program/library/mp3.mjs";
+import { fileDay, readSongTags, songTags, stampSong } from "../program/library/tags.mjs";
+import { loadDefaultConfig } from "../../../../command/run_pya_helpers.mjs";
 
 const DEFAULT_MANIFEST = "radio/imports.txt";
 const DEFAULT_CATALOGUE = "radio/audio";

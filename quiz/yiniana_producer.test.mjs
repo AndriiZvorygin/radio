@@ -4,9 +4,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { parse } from "../program/understand/index.mjs";
-import { interpret } from "../program/bridge/index.mjs";
-import { forget } from "../program/remember/index.mjs";
+import { parse } from "../../../../program/understand/index.mjs";
+import { interpret } from "../../../../program/bridge/index.mjs";
+import { forget } from "../../../../program/remember/index.mjs";
 
 import {
   buildWorkList,
@@ -23,8 +23,8 @@ import {
   songNamePath,
   SHEET_EXAMPLES
 } from "../command/yiniana_producer.mjs";
-import { channelProgrammes, parseChannels } from "../program/library/radio/channels.mjs";
-import { readId3Tags } from "../program/library/radio/id3.mjs";
+import { channelProgrammes, parseChannels } from "../program/library/channels.mjs";
+import { readId3Tags } from "../program/library/id3.mjs";
 
 const CHANNELS_TEXT = [
   "day | ace-step | 128 | - | *",
@@ -395,7 +395,7 @@ test("the producer leaves the catalogue alone when every song is there", async (
 
 test("the pyash ceremony runs the producer command", async () => {
   forget();
-  await run('from filename "./module/radio_producer.pya" to name radio producer be import do');
+  await run('from filename "./world/house/radio/module/radio_producer.pya" to name radio producer be import do');
   await run('ob text "printf producer-up" to name text radio producer command be text do');
 
   const result = await run("su name radio producer stage be radio producer run do");

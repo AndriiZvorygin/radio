@@ -21,11 +21,11 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { spawn } from "node:child_process";
 
-import { validateLearnCard } from "./validate_learn_card.mjs";
-import { cardMatchesDepth, headingsForDepth } from "../program/library/learn_card_headings.mjs";
-import { interpret } from "../program/bridge/index.mjs";
-import { resolveConfigText } from "../program/configure/env.mjs";
-import { loadDefaultConfig } from "./run_pya_helpers.mjs";
+import { validateLearnCard } from "../../../../command/validate_learn_card.mjs";
+import { cardMatchesDepth, headingsForDepth } from "../../../../program/library/learn_card_headings.mjs";
+import { interpret } from "../../../../program/bridge/index.mjs";
+import { resolveConfigText } from "../../../../program/configure/env.mjs";
+import { loadDefaultConfig } from "../../../../command/run_pya_helpers.mjs";
 
 export const DEFAULT_CORPUS_DIR = "/home/htaf/channelingtxt";
 export const DEFAULT_MAX_FILES = 40;

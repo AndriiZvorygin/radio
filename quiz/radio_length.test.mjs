@@ -15,7 +15,7 @@ import {
   MINIMUM_SECONDS,
   countSheetWords,
   songLength
-} from "../program/library/radio/length.mjs";
+} from "../program/library/length.mjs";
 
 test("the words of a sheet are counted without its section marks", () => {
   const text = [

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 
 test("better compare hymn from filename keeps draft artifacts and writes winner copies", async () => {
-  const text = await fs.readFile("examples/pyash/better-compare-hymn-manuscript-from-filename.pya", "utf8");
+  const text = await fs.readFile("world/house/radio/examples/better-compare-hymn-manuscript-from-filename.pya", "utf8");
 
   assert.match(text, /ob ve filename text source text text hook_hint be input ya/);
   assert.match(text, /exists su name hymn draft count ob num 0 be number ya/);

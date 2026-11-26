@@ -8,8 +8,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { id3Frames, id3v2Size, readId3Tags, readId3Title, writeId3Tags } from "../program/library/radio/id3.mjs";
-import { measureMp3Buffer } from "../program/library/radio/mp3.mjs";
+import { id3Frames, id3v2Size, readId3Tags, readId3Title, writeId3Tags } from "../program/library/id3.mjs";
+import { measureMp3Buffer } from "../program/library/mp3.mjs";
 
 const FRAME_BYTES = Math.floor((144 * 128000) / 44100);
 

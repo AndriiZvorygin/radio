@@ -11,11 +11,11 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { parse } from "../program/understand/index.mjs";
-import { interpret } from "../program/bridge/index.mjs";
-import { forget } from "../program/remember/index.mjs";
+import { parse } from "../../../../program/understand/index.mjs";
+import { interpret } from "../../../../program/bridge/index.mjs";
+import { forget } from "../../../../program/remember/index.mjs";
 
-import { parseSrt } from "../program/library/radio/ticker.mjs";
+import { parseSrt } from "../program/library/ticker.mjs";
 import { buildListenArgs, transcribeCatalogue, transcribeSong } from "../command/yiniana_transcribe_catalogue.mjs";
 
 const FRAME_BYTES = Math.floor((144 * 128000) / 44100);
@@ -165,7 +165,7 @@ test("the song is heard the way the hear lane takes it", () => {
 
 test("the pyash ceremony runs the transcribe command", async () => {
   forget();
-  await run('from filename "./module/radio_transcribe.pya" to name radio transcribe be import do');
+  await run('from filename "./world/house/radio/module/radio_transcribe.pya" to name radio transcribe be import do');
   await run('ob text "printf radio-transcribe-up" to name text radio transcribe command be text do');
 
   const result = await run("su name radio transcribe stage be radio transcribe run do");

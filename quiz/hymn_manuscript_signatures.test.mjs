@@ -2,14 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 
-import { parse } from "../program/understand/index.mjs";
-import { interpret } from "../program/bridge/index.mjs";
-import { forget } from "../program/remember/index.mjs";
-import { deriveSignatureFromCall, joinSignatureWords, lookupSignature } from "../program/bridge/signature.mjs";
+import { parse } from "../../../../program/understand/index.mjs";
+import { interpret } from "../../../../program/bridge/index.mjs";
+import { forget } from "../../../../program/remember/index.mjs";
+import { deriveSignatureFromCall, joinSignatureWords, lookupSignature } from "../../../../program/bridge/signature.mjs";
 
 test("hymn manuscript module registers both hymn signatures and as-wo alias", async () => {
   forget();
-  await interpret(parse('from filename "./module/hymn_manuscript.pya" to name hymn manuscript be import do'));
+  await interpret(parse('from filename "./world/house/radio/module/hymn_manuscript.pya" to name hymn manuscript be import do'));
 
   const calls = [
     'su name demo from text "Solon source" to name text song be hymn manuscript do',
@@ -30,7 +30,7 @@ test("hymn manuscript module registers both hymn signatures and as-wo alias", as
 });
 
 test("hymn manuscript module writes one prompt per song section", async () => {
-  const text = await fs.readFile("module/hymn_manuscript.pya", "utf8");
+  const text = await fs.readFile("world/house/radio/module/hymn_manuscript.pya", "utf8");
 
   assert.match(text, /exists su name hymn verse one prompt ob text quoted\.text\.You are writing Verse 1/);
   assert.match(text, /exists su name hymn verse two prompt ob text quoted\.text\.You are writing Verse 2/);
@@ -53,7 +53,7 @@ test("hymn manuscript module writes one prompt per song section", async () => {
 });
 
 test("hymn manuscript module builds the chorus as a four line stanza", async () => {
-  const text = await fs.readFile("module/hymn_manuscript.pya", "utf8");
+  const text = await fs.readFile("world/house/radio/module/hymn_manuscript.pya", "utf8");
 
   assert.match(text, /The chorus structure is:/);
   assert.match(text, /HOOK\nCOUPLET\nCOUPLET/);
@@ -65,7 +65,7 @@ test("hymn manuscript module builds the chorus as a four line stanza", async () 
 });
 
 test("hymn manuscript module writes the final chorus as three kept lines plus one new line", async () => {
-  const text = await fs.readFile("module/hymn_manuscript.pya", "utf8");
+  const text = await fs.readFile("world/house/radio/module/hymn_manuscript.pya", "utf8");
 
   assert.match(text, /su name hymn final chorus build from text chorus with text request to name text final chorus out be ceremony def/);
   assert.match(text, /su name final chorus line stage from text of with of this for name hymn final chorus line mind accordingto name hymn final chorus line checks to name text final chorus line out be hymn section verify do/);
@@ -80,7 +80,7 @@ test("hymn manuscript module writes the final chorus as three kept lines plus on
 });
 
 test("hymn manuscript module budgets every section for the reference song density", async () => {
-  const text = await fs.readFile("module/hymn_manuscript.pya", "utf8");
+  const text = await fs.readFile("world/house/radio/module/hymn_manuscript.pya", "utf8");
 
   assert.match(text, /su name hymn verse one checks be series def[\s\S]*?su name word_min ob num 36 ya[\s\S]*?su name word_max ob num 64 ya[\s\S]*?su name line_count_min ob num 3 ya[\s\S]*?su name line_count_max ob num 5 ya/);
   assert.match(text, /su name hymn verse two checks be series def[\s\S]*?su name word_min ob num 36 ya[\s\S]*?su name word_max ob num 64 ya[\s\S]*?su name line_count_min ob num 3 ya[\s\S]*?su name line_count_max ob num 5 ya/);
@@ -100,7 +100,7 @@ test("hymn manuscript module budgets every section for the reference song densit
 });
 
 test("hymn manuscript module assembles the reference arrangement deterministically", async () => {
-  const text = await fs.readFile("module/hymn_manuscript.pya", "utf8");
+  const text = await fs.readFile("world/house/radio/module/hymn_manuscript.pya", "utf8");
 
   assert.match(text, /su name sheet begin stage ob text "\[Verse\]\\n" to name text sheet out be text do/);
   assert.match(text, /su name sheet verse two header stage ob text "\\n\\n\[Verse\]\\n" to name sheet out be plus do/);
@@ -120,7 +120,7 @@ test("hymn manuscript module assembles the reference arrangement deterministical
 });
 
 test("hymn manuscript module counts the hook once per chorus", async () => {
-  const text = await fs.readFile("module/hymn_manuscript.pya", "utf8");
+  const text = await fs.readFile("world/house/radio/module/hymn_manuscript.pya", "utf8");
 
   assert.match(text, /be verify as wo phrase count atleast num 1 atmost num 2 from name text chorus out with name text hook out to name map hymn chorus hook verify do/);
   assert.match(text, /be verify as wo phrase count atleast num 1 atmost num 2 from name text final chorus out with name text hook out to name map hymn final chorus hook verify do/);
@@ -128,7 +128,7 @@ test("hymn manuscript module counts the hook once per chorus", async () => {
 });
 
 test("hymn manuscript module keeps the hook and verifier machinery", async () => {
-  const text = await fs.readFile("module/hymn_manuscript.pya", "utf8");
+  const text = await fs.readFile("world/house/radio/module/hymn_manuscript.pya", "utf8");
 
   assert.match(text, /exists su name hymn hook prompt ob text quoted\.text\.You are writing the fixed hook phrase/);
   assert.match(text, /exists su name hymn hook pool prompt ob text quoted\.text\.You are generating a pool of hook candidates/);
@@ -167,7 +167,7 @@ test("hymn manuscript module keeps the hook and verifier machinery", async () =>
 });
 
 test("hymn manuscript module rates its gates instead of failing the run", async () => {
-  const text = await fs.readFile("module/hymn_manuscript.pya", "utf8");
+  const text = await fs.readFile("world/house/radio/module/hymn_manuscript.pya", "utf8");
 
   assert.doesNotMatch(text, /be guarantee do/);
   assert.doesNotMatch(text, /PASS or FAIL/);

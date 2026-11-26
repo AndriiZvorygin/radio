@@ -18,11 +18,11 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { interpret } from "../program/bridge/index.mjs";
-import { resolveConfigText } from "../program/configure/env.mjs";
-import { parseImports } from "../program/library/radio/imports.mjs";
-import { stampCatalogue } from "../program/library/radio/tags.mjs";
-import { loadDefaultConfig } from "./run_pya_helpers.mjs";
+import { interpret } from "../../../../program/bridge/index.mjs";
+import { resolveConfigText } from "../../../../program/configure/env.mjs";
+import { parseImports } from "../program/library/imports.mjs";
+import { stampCatalogue } from "../program/library/tags.mjs";
+import { loadDefaultConfig } from "../../../../command/run_pya_helpers.mjs";
 
 const DEFAULT_MANIFEST = "radio/imports.txt";
 const DEFAULT_CATALOGUE = "radio/audio";

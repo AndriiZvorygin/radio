@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 const repoRoot = process.cwd();
-const filename = path.join(repoRoot, "examples", "pyash", "refinery-album-archetype-hook-run.pya");
+const filename = path.join(repoRoot, "world", "house", "radio", "examples", "refinery-album-archetype-hook-run.pya");
 
 test("story archetype refinery includes one verifier call in reusable stage ceremony", () => {
   const text = fs.readFileSync(filename, "utf8");

@@ -12,19 +12,20 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { interpret } from "../program/bridge/index.mjs";
-import { resolveConfigBool, resolveConfigMap, resolveConfigMapNum, resolveConfigMapText, resolveConfigNum, resolveConfigText } from "../program/configure/env.mjs";
-import { channelLanes, channelProgrammes, parseChannels, readChannels } from "../program/library/radio/channels.mjs";
-import { countSheetWords, songLength } from "../program/library/radio/length.mjs";
-import { parseLanes } from "../program/library/radio/rotation.mjs";
-import { keepFile, wordPathsFor } from "../program/library/radio/ticker.mjs";
-import { measureTempo } from "../program/library/radio/tempo.mjs";
-import { fileDay, songTags, stampSong } from "../program/library/radio/tags.mjs";
-import { alignWordsToFile } from "./lyrics_to_srt_from_timing.mjs";
+import { interpret } from "../../../../program/bridge/index.mjs";
+import { resolveConfigBool, resolveConfigMap, resolveConfigMapNum, resolveConfigMapText, resolveConfigNum, resolveConfigText } from "../../../../program/configure/env.mjs";
+import { channelLanes, channelProgrammes, parseChannels, readChannels } from "../program/library/channels.mjs";
+import { countSheetWords, songLength } from "../program/library/length.mjs";
+import { parseLanes } from "../program/library/rotation.mjs";
+import { keepFile, wordPathsFor } from "../program/library/ticker.mjs";
+import { measureTempo } from "../program/library/tempo.mjs";
+import { fileDay, songTags, stampSong } from "../program/library/tags.mjs";
+import { alignWordsToFile } from "../../../../command/lyrics_to_srt_from_timing.mjs";
 import { HEAR_EXAMPLE } from "./yiniana_transcribe_catalogue.mjs";
 import { recoverRate, transcriptText } from "./yiniana_lyric_recovery.mjs";
 import { readCardIfItMatches } from "./yiniana_lyrics_chain.mjs";
-import { loadDefaultConfig } from "./run_pya_helpers.mjs";
+import { loadDefaultConfig } from "../../../../command/run_pya_helpers.mjs";
+import { PYASH_ROOT } from "../program/library/roots.mjs";
 
 // The lane parser lives with the rotation now. The producer keeps exporting
 // it, so the producer's own surface does not change under its callers.
@@ -155,7 +156,7 @@ export async function scoreRender({
   // do when a chunk is refused. A song is sung, not spoken, so the lane hears
   // it with the engine the house keeps for singing.
   await run(process.execPath, [
-    path.join(repoRoot, "command", "run_pya_program.mjs"),
+    path.join(PYASH_ROOT, "command", "run_pya_program.mjs"),
     HEAR_EXAMPLE,
     "ob", "filename", windowPath, "to", "name", "audio", "ya",
     "ob", "filename", path.join(dir, `${stem}.srt`), "to", "name", "output"
@@ -213,7 +214,7 @@ export async function readSongName({ namePath = "" } = {}) {
  * The example that names a song. The house reads the sheet of a song and asks
  * the mind for the name of that song.
  */
-export const SONG_NAME_EXAMPLE = "examples/pyash/yiniana-radio-song-name.pya";
+export const SONG_NAME_EXAMPLE = "world/house/radio/examples/yiniana-radio-song-name.pya";
 
 /**
  * Name a song: ask the house for the name of the song in a sheet, and keep the
@@ -222,7 +223,7 @@ export const SONG_NAME_EXAMPLE = "examples/pyash/yiniana-radio-song-name.pya";
  */
 export async function nameSong({ repoRoot, sheetPath, namePath, log = () => {} }) {
   await run(process.execPath, [
-    path.join(repoRoot, "command", "run_pya_program.mjs"),
+    path.join(PYASH_ROOT, "command", "run_pya_program.mjs"),
     SONG_NAME_EXAMPLE,
     "ob", "filename", sheetPath, "to", "name", "sheet", "ya",
     "ob", "filename", namePath, "to", "name", "target"
@@ -344,7 +345,7 @@ async function renderSeed({
   const options = { seed, maxDuration: duration };
   if (Number(bpm) > 0) options.bpm = Number(bpm);
   await run(process.execPath, [
-    path.join(repoRoot, "command", "music_comfyui_runner.mjs"),
+    path.join(PYASH_ROOT, "command", "music_comfyui_runner.mjs"),
     "--lyrics", lyrics,
     ...(style ? ["--style", style] : []),
     "--workflow-name", workflow,
@@ -366,8 +367,8 @@ async function renderSeed({
  * only the hymn is written from it.
  */
 export const SHEET_EXAMPLES = {
-  hymn: "examples/pyash/yiniana-radio-hymn.pya",
-  chain: "examples/pyash/yiniana-radio-lyrics.pya"
+  hymn: "world/house/radio/examples/yiniana-radio-hymn.pya",
+  chain: "world/house/radio/examples/yiniana-radio-lyrics.pya"
 };
 
 export async function chooseSheetExample({ teachingPath, cardDepth = DEFAULT_CARD_DEPTH }) {
@@ -412,7 +413,7 @@ async function ensureSheet({ repoRoot, topic, radioDirectory, engine = "", own =
     ? `writing the lyrics for ${topic} from the card it already has`
     : `writing the lyrics for ${topic}`);
   await run(process.execPath, [
-    path.join(repoRoot, "command", "run_pya_program.mjs"),
+    path.join(PYASH_ROOT, "command", "run_pya_program.mjs"),
     example,
     "ob", "text", topic, "to", "name", "topic", "ya",
     "ob", "text", radioDirectory, "to", "name", "radio_dir"

@@ -16,16 +16,16 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { interpret } from "../program/bridge/index.mjs";
-import { resolveConfigMap, resolveConfigNum, resolveConfigText } from "../program/configure/env.mjs";
-import { publicCatalogue, scanCatalogue } from "../program/library/radio/catalogue.mjs";
-import { channelByName, channelProgrammes, readChannels } from "../program/library/radio/channels.mjs";
-import { DOWNLOAD_PREFIX, LISTEN_PREFIX, downloadNameFor, downloadNameFromPath, downloadUrlFor, listenUrlFor, resolveDownloadPath } from "../program/library/radio/download.mjs";
-import { alignedPathFor, readWords, transcriptPathFor } from "../program/library/radio/ticker.mjs";
-import { renderStationPage } from "../program/library/radio/page.mjs";
-import { orderTracks, readLanes, readRotation } from "../program/library/radio/rotation.mjs";
-import { createRadioStation } from "../program/library/radio/station.mjs";
-import { loadDefaultConfig } from "./run_pya_helpers.mjs";
+import { interpret } from "../../../../program/bridge/index.mjs";
+import { resolveConfigMap, resolveConfigNum, resolveConfigText } from "../../../../program/configure/env.mjs";
+import { publicCatalogue, scanCatalogue } from "../program/library/catalogue.mjs";
+import { channelByName, channelProgrammes, readChannels } from "../program/library/channels.mjs";
+import { DOWNLOAD_PREFIX, LISTEN_PREFIX, downloadNameFor, downloadNameFromPath, downloadUrlFor, listenUrlFor, resolveDownloadPath } from "../program/library/download.mjs";
+import { alignedPathFor, readWords, transcriptPathFor } from "../program/library/ticker.mjs";
+import { renderStationPage } from "../program/library/page.mjs";
+import { orderTracks, readLanes, readRotation } from "../program/library/rotation.mjs";
+import { createRadioStation } from "../program/library/station.mjs";
+import { loadDefaultConfig } from "../../../../command/run_pya_helpers.mjs";
 
 const DEFAULT_HOST = "0.0.0.0";
 const DEFAULT_PORT = 8090;

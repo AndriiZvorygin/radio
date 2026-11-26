@@ -12,10 +12,10 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { parse } from "../program/understand/index.mjs";
-import { interpret } from "../program/bridge/index.mjs";
-import { forget } from "../program/remember/index.mjs";
-import { lookupSignature } from "../program/bridge/signature/registry.mjs";
+import { parse } from "../../../../program/understand/index.mjs";
+import { interpret } from "../../../../program/bridge/index.mjs";
+import { forget } from "../../../../program/remember/index.mjs";
+import { lookupSignature } from "../../../../program/bridge/signature/registry.mjs";
 
 import {
   MAX_NAME_WORDS,
@@ -30,7 +30,7 @@ import {
 } from "../command/extract_song_name.mjs";
 import { songHook } from "../command/song_hook.mjs";
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
 
 const SHEET = [
   "[Verse]",
@@ -169,26 +169,26 @@ test("the answer of the mind and the sheet are read apart", () => {
 });
 
 test("the house keeps the naming ceremony and the prompt it reads", async () => {
-  const moduleText = await fs.readFile(path.join(repoRoot, "module", "radio_song_name.pya"), "utf8");
+  const moduleText = await fs.readFile(path.join(repoRoot, "world", "house", "radio", "module", "radio_song_name.pya"), "utf8");
   assert.match(moduleText, /exists su name radio song name prompt ob text quoted\.text\./u);
   assert.match(moduleText, /exists su name radio song name mind be mind fromtext name radio song name prompt ya/u);
   assert.match(
     moduleText,
     /su name radio song name from text sheet to name text song name out be ceremony def/u
   );
-  assert.match(moduleText, /node command\/extract_song_name\.mjs/u, "the answer is read by the house");
+  assert.match(moduleText, /node world\/house\/radio\/command\/extract_song_name\.mjs/u, "the answer is read by the house");
 
   const exampleText = await fs.readFile(
-    path.join(repoRoot, "examples", "pyash", "yiniana-radio-song-name.pya"),
+    path.join(repoRoot, "world", "house", "radio", "examples", "yiniana-radio-song-name.pya"),
     "utf8"
   );
-  assert.match(exampleText, /from filename "\.\.\/\.\.\/module\/radio_song_name\.pya" to name radio song name be import do/u);
+  assert.match(exampleText, /from filename "\.\.\/module\/radio_song_name\.pya" to name radio song name be import do/u);
   assert.match(exampleText, /ob ve filename text sheet filename text target be input ya/u);
 });
 
 test("the naming ceremony is part of the house", async () => {
   forget();
-  await run('from filename "./module/radio_song_name.pya" to name radio song name be import do');
+  await run('from filename "./world/house/radio/module/radio_song_name.pya" to name radio song name be import do');
 
   const ceremony = lookupSignature("be radio song name from text to name text");
   assert.ok(

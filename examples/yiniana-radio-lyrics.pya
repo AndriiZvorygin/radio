@@ -1,4 +1,4 @@
-from filename "../../module/hymn_manuscript.pya" to name hymn manuscript be import do
+from filename "../module/hymn_manuscript.pya" to name hymn manuscript be import do
 
 ob ve text text topic text text radio_dir be input ya
 
