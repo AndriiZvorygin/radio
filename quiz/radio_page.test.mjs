@@ -95,7 +95,13 @@ function fakeBrowser({ playlist = { tracks: [] } } = {}) {
       getBoundingClientRect() { return { width: 0, height: 0, top: 0, left: 0 }; },
       focus() {},
       click() {},
-      play() { this.paused = false; return Promise.resolve(); },
+      // A browser does not start audio in the same turn it is asked: the call
+      // yields first. That window is where the tune-in bug lived, so the fake
+      // must have it too, or the quiz cannot see the bug at all.
+      play() {
+        this.paused = false;
+        return new Promise((resolve) => setTimeout(resolve, 20));
+      },
       pause() { this.paused = true; },
       load() {},
       remove() {}
@@ -137,10 +143,52 @@ function fakeBrowser({ playlist = { tracks: [] } } = {}) {
     }
   });
 
-  const requestAnimationFrame = () => 0;
+  // The page draws in a frame loop. A stub that never calls back is a page that
+  // never draws, which is not the browser a listener has.
+  // The page draws in a frame loop. A stub that never calls back is a page that
+  // never draws, which is not the browser a listener has. A loop that never stops
+  // keeps the quiz process alive after the test ends, so the frames are a budget:
+  // generous enough for the page to settle, finite so the process can exit.
+  let frame = 0;
+  let framesLeft = 600;
+  const requestAnimationFrame = (callback) => {
+    frame += 1;
+    if (framesLeft > 0) {
+      framesLeft -= 1;
+      setTimeout(() => { try { callback(Date.now()); } catch { /* the loop stops */ } }, 4);
+    }
+    return frame;
+  };
+  const runFrames = (count = 30) => { framesLeft = Math.max(framesLeft, count); };
   const addEventListener = () => {};
 
-  return { document, fetch, requestAnimationFrame, addEventListener, elements, listeners, made, EventSource: FakeEventSource };
+  // The event sources the page opened, so a quiz can send what the station
+  // would send and watch the page respond.
+  const sources = [];
+  class TrackedEventSource extends FakeEventSource {
+    constructor(url) { super(url); sources.push(this); }
+  }
+
+  // A click on an element, the way a browser delivers it.
+  const click = (id) => {
+    const node = elements.get(id);
+    const handlers = listeners.get(node)?.get("click") ?? [];
+    for (const handler of handlers) handler({ type: "click" });
+    return node;
+  };
+
+  // What the station sends when it starts a song, and on its clock.
+  const emitSong = (song) => {
+    for (const source of sources) source.emit("song", song);
+  };
+  const emitClock = (clock) => {
+    for (const source of sources) source.emit("clock", clock);
+  };
+
+  return {
+    document, fetch, requestAnimationFrame, addEventListener, elements, listeners, made,
+    EventSource: TrackedEventSource, sources, click, emitSong, emitClock, runFrames
+  };
 }
 
 // Run the page's script the way a browser would: once, at load.
@@ -271,4 +319,54 @@ test("the page reaches the catalogue without a station to talk to", () => {
     () => vm.runInContext(pageScript(pageHtml()), context, { filename: "station-page.js", timeout: 5000 }),
     "a page whose playlist fails still loads"
   );
+});
+
+test("tuning in names the song on the air, not a placeholder", async () => {
+  // Asking the browser to play yields. While it yielded the render loop drew the
+  // song on the air and set the title, and the tune-in handler then set the
+  // placeholder over it. The guard that keeps the title from being redrawn for
+  // the same song kept it there: the listener read "Loading the station" while
+  // the words underneath moved along.
+  const { browser } = runPage(pageHtml(), {
+    playlist: {
+      tracks: [{
+        filename: "ace-step-love.mp3",
+        title: "Love Flows Freely",
+        topic: "love",
+        lane: "Love",
+        engine: "ace-step",
+        durationSeconds: 175,
+        listenUrl: "/listen/ace-step-love.mp3",
+        downloadUrl: "/song/ace-step-love.mp3"
+      }]
+    }
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  // The listener arrives while a song is already on the air. This is the state
+  // that makes the tune-in path go wrong: the page has a title to lose.
+  browser.emitSong({
+    filename: "ace-step-love.mp3",
+    title: "Love Flows Freely",
+    engine: "ace-step",
+    topic: "love",
+    durationSeconds: 175,
+    contentStart: 0,
+    lines: [{ text: "Love flows freely", start: 0, end: 5 }]
+  });
+  browser.emitClock({ epoch: 1, contentSeconds: 2, listeners: 1 });
+  browser.runFrames(40);
+  await new Promise((resolve) => setTimeout(resolve, 250));
+
+  const title = browser.elements.get("now-title");
+  assert.equal(title.textContent, "Love Flows Freely", "the song on the air is named");
+
+  // Tuning in again must name the song, not the placeholder. The player yields
+  // while it starts, which is exactly the window the bug lived in.
+  browser.click("tune");
+  browser.runFrames(40);
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  assert.notEqual(title.textContent, "Loading the station",
+    "tuning in must not leave the listener reading a placeholder");
+  assert.equal(title.textContent, "Love Flows Freely", "the song on the air is still named");
 });

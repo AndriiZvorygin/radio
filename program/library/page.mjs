@@ -331,18 +331,25 @@ ${picker}
     shownSong = "";
     shownLine = -1;
     shownSecond = -1;
+    // The placeholder is set before the player is asked to start, not after.
+    // Asking the browser to play yields, and while it yields the render loop
+    // draws the song that is on the air — which sets the title and remembers
+    // which song it has shown. Setting the placeholder afterwards overwrote
+    // that title, and the guard that keeps the title from being redrawn for the
+    // same song then kept it overwritten: the listener was left reading
+    // "Loading the station" while the words underneath moved along.
+    nowTitle.textContent = "Loading the station";
+    nowDownload.replaceChildren();
+    nowMeta.textContent = "";
     player.src = channel.streamUrl || "/stream.mp3";
     player.load();
+    showMode();
+    renderCatalogue();
     try {
       await player.play();
     } catch (error) {
       // a browser that will not start the audio until the listener asks again
     }
-    nowTitle.textContent = "Loading the station";
-    nowDownload.replaceChildren();
-    nowMeta.textContent = "";
-    showMode();
-    renderCatalogue();
   }
 
   tuneButton.addEventListener("click", () => { tuneIn(); });
