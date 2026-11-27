@@ -18,7 +18,7 @@ import { channelLanes, channelProgrammes, parseChannels, readChannels } from "..
 import { countSheetWords, lyricCapacity, sheetFits, songLength } from "../program/library/length.mjs";
 import { shortenSheet } from "../program/library/shape.mjs";
 import { combineStyle, splitKey, styleRequest } from "../program/library/style.mjs";
-import { catalogueLyrics, findReusedLyrics, lyricsFingerprint } from "../program/library/lyrics_identity.mjs";
+import { catalogueLyrics, catalogueTitles, findReusedLyrics, findTakenTitle, lyricsFingerprint } from "../program/library/lyrics_identity.mjs";
 import { baseStyleFor } from "../program/library/workflow_style.mjs";
 import { parseLanes } from "../program/library/rotation.mjs";
 import { channelForLane, pickRebuildLane } from "../program/library/balance.mjs";
@@ -239,10 +239,17 @@ export async function keepPreviousSong({ targetPath = "", keepDirectory = "" } =
 }
 
 /**
- * Where the name of a song lies: beside its sheet, with the name of the name.
+ * Where the name of a song lies: beside its sheet, named for the same voice.
+ *
+ * A song's name belongs to the song, and the day song of a lane is not the
+ * night song of it: the day name of "balance" was being read as the Christian
+ * song's name, so every Christian song carried the day song's title. The voice
+ * is part of the name, the same way it is part of the sheet's.
  */
-export function songNamePath(radioDirectory, topic) {
-  return path.join(radioDirectory, "lyrics", `name-${topic}.txt`);
+export function songNamePath(radioDirectory, topic, engine = "") {
+  const voice = String(engine ?? "").trim();
+  const stem = voice ? `name-${voice}-${topic}` : `name-${topic}`;
+  return path.join(radioDirectory, "lyrics", `${stem}.txt`);
 }
 
 /**
@@ -340,26 +347,49 @@ export async function ensureSongName({
   topic,
   radioDirectory,
   sheetPath,
+  engine = "",
+  own = false,
   name = nameSong,
   // A rebuild sang new words, so the name the last reading earned is the name
   // of a song that no longer exists. It is named again from its own words.
   rebuild = false,
   log = () => {}
 } = {}) {
-  const namePath = songNamePath(radioDirectory, topic);
+  const namePath = songNamePath(radioDirectory, topic, own ? engine : "");
   let exists = true;
   try {
     await fs.access(namePath);
   } catch {
     exists = false;
   }
-  if (!exists || rebuild) {
+  if (rebuild) exists = false;
+  // A title belongs to the song's words. The same words sung again — another
+  // voice, a slower pace — are the same song and keep the name. Different words
+  // are a different song, and a different song may not take a name another song
+  // already has: two songs under one title tell a listener they are one song.
+  let attempts = 0;
+  while (!exists && attempts < 3) {
+    attempts += 1;
     try {
       await name({ repoRoot, sheetPath, namePath, log });
     } catch (error) {
       log(`the song of ${topic} keeps the lane name: ${error?.message ?? error}`);
       return "";
     }
+    const asked = await readSongName({ namePath });
+    const directory = path.join(radioDirectory, "audio");
+    const taken = findTakenTitle({
+      title: asked,
+      lyrics: await fs.readFile(sheetPath, "utf8").catch(() => ""),
+      titles: await catalogueTitles({ catalogueDirectory: directory }),
+      songs: await catalogueLyrics({ catalogueDirectory: directory }),
+      ignore: `${own ? `${engine}-` : ""}${topic}.mp3`
+    });
+    if (!taken) {
+      exists = true;
+      break;
+    }
+    log(`the name "${asked}" is already taken by ${taken.folder}/${taken.filename}, which sings different words; naming the song again`);
   }
   return readSongName({ namePath });
 }
@@ -766,6 +796,8 @@ export async function produce({
         topic: item.topic,
         radioDirectory: radio,
         sheetPath,
+        engine: item.engine,
+        own: item.own,
         name,
         rebuild: Boolean(item.rebuild),
         log

@@ -137,6 +137,97 @@ export async function catalogueLyrics({ catalogueDirectory } = {}) {
 }
 
 /**
+ * The title a song carries, as an identity: the words a listener would read,
+ * with the case and the punctuation removed so "Hold the Center, Steady!" and
+ * "hold the center steady" are the same title.
+ */
+export function titleFingerprint(title) {
+  return String(title ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]+/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
+/**
+ * Every title already on the air, with the song that carries it.
+ *
+ * A title is a promise to a listener: it says this is a song you have not
+ * heard. Two songs with one title break that promise even when their words
+ * differ, so a new song may not take a title another song already has.
+ */
+export async function catalogueTitles({ catalogueDirectory } = {}) {
+  const root = String(catalogueDirectory ?? "").trim();
+  const titles = [];
+  if (!root) return titles;
+  let folders = [];
+  try {
+    folders = (await fs.readdir(root, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+  } catch {
+    return titles;
+  }
+  for (const folder of folders) {
+    const directory = path.join(root, folder);
+    let names = [];
+    try {
+      names = (await fs.readdir(directory)).filter((name) => name.toLowerCase().endsWith(".mp3"));
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      let buffer;
+      try {
+        buffer = await fs.readFile(path.join(directory, name));
+      } catch {
+        continue;
+      }
+      const title = readId3Tags(buffer).title ?? "";
+      const key = titleFingerprint(title);
+      if (!key) continue;
+      titles.push({ filename: name, folder, title: String(title).trim(), key });
+    }
+  }
+  return titles;
+}
+
+/**
+ * The song already carrying this title, if it sings DIFFERENT words.
+ *
+ * A title belongs to a song's words, not to the catalogue as a whole. The same
+ * words sung again are the same song — a second voice, a slower pace, a fresh
+ * render — and they keep their title, because a listener who sees the title
+ * twice is seeing one song twice. Words that differ are a different song, and a
+ * different song may not borrow a title: two songs under one name tell a
+ * listener they are the same when they are not.
+ *
+ * `lyrics` is the words of the song being named. A title is only taken when the
+ * songs behind it sing something else; one that shares most of these words is
+ * the same song and keeps the name.
+ */
+export function findTakenTitle({ title = "", lyrics = "", titles = [], songs = [], ignore = "" } = {}) {
+  const key = titleFingerprint(title);
+  if (!key) return null;
+  const skip = String(ignore ?? "").trim();
+  const mine = lyricsFingerprint(lyrics);
+  const wordsBy = new Map(
+    (Array.isArray(songs) ? songs : []).map((song) => [`${song.folder}/${song.filename}`, song])
+  );
+  for (const entry of Array.isArray(titles) ? titles : []) {
+    if (skip && entry.filename === skip) continue;
+    if (entry.key !== key) continue;
+    const other = wordsBy.get(`${entry.folder}/${entry.filename}`);
+    // A song whose words are not known cannot be shown to differ, so it does
+    // not stand in the way of this title.
+    if (!mine || !other?.lyrics) return entry;
+    const overlap = lyricsOverlap(lyrics, other.lyrics);
+    if (overlap < SAME_SONG_OVERLAP) return { ...entry, overlap, reason: "different words" };
+  }
+  return null;
+}
+
+/**
  * The song in the catalogue that already sings these words, if there is one.
  *
  * This is the question the producer asks before a render: the words are free

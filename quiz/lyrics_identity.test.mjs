@@ -10,8 +10,10 @@ import assert from "node:assert/strict";
 import {
   SAME_SONG_OVERLAP,
   findReusedLyrics,
+  findTakenTitle,
   lyricsFingerprint,
-  lyricsOverlap
+  lyricsOverlap,
+  titleFingerprint
 } from "../program/library/lyrics_identity.mjs";
 
 const SHEET = [
@@ -80,4 +82,48 @@ test("empty words have no identity and match nothing", () => {
   assert.equal(findReusedLyrics({ lyrics: "", songs }), null);
   assert.equal(lyricsFingerprint(""), "");
   assert.equal(lyricsOverlap("", SHEET), 0);
+});
+
+test("a title is compared as a listener reads it", () => {
+  assert.equal(titleFingerprint("Hold the Center Steady"), "hold the center steady");
+  assert.equal(titleFingerprint("Hold the Center, Steady!"), "hold the center steady");
+  assert.equal(titleFingerprint("  hold  the  CENTER  steady "), "hold the center steady");
+  assert.notEqual(titleFingerprint("Hold the Center Steady"), titleFingerprint("Hold the Center"));
+});
+
+test("a title belongs to the words, not to the catalogue", () => {
+  const words = "[Verse]\nAll things are one spirit where love flows\n";
+  const other = "[Verse]\nA completely different song about a garden waking\n";
+  const titles = [
+    { filename: "christian-love.mp3", folder: "christian", title: "All Things Are One Spirit", key: titleFingerprint("All Things Are One Spirit") }
+  ];
+  const songs = [{ filename: "christian-love.mp3", folder: "christian", lyrics: words }];
+
+  // The same words under the same title are one song, so nothing is taken.
+  assert.equal(findTakenTitle({ title: "All Things Are One Spirit", lyrics: words, titles, songs }), null,
+    "the same words keep the same title");
+
+  // Different words under that title are a different song wearing a borrowed name.
+  const taken = findTakenTitle({ title: "all things are one spirit!", lyrics: other, titles, songs });
+  assert.ok(taken, "a different song may not borrow the title");
+  assert.equal(taken.filename, "christian-love.mp3");
+  assert.equal(taken.reason, "different words");
+});
+
+test("a song being sung again may keep its own title", () => {
+  const words = "[Verse]\nAll things are one spirit where love flows\n";
+  const titles = [
+    { filename: "christian-love.mp3", folder: "christian", title: "All Things Are One Spirit", key: titleFingerprint("All Things Are One Spirit") }
+  ];
+  const songs = [{ filename: "christian-love.mp3", folder: "christian", lyrics: words }];
+  assert.equal(findTakenTitle({ title: "All Things Are One Spirit", lyrics: words, titles, songs, ignore: "christian-love.mp3" }), null);
+});
+
+test("a song's name is scoped to the voice that sings it", async () => {
+  // The day name of "balance" was being read as the Christian song's name, so
+  // every Christian song carried the day song's title.
+  const { songNamePath } = await import("../command/yiniana_producer.mjs");
+  assert.match(songNamePath("/r", "balance"), /name-balance\.txt$/u);
+  assert.match(songNamePath("/r", "balance", "christian"), /name-christian-balance\.txt$/u);
+  assert.notEqual(songNamePath("/r", "balance"), songNamePath("/r", "balance", "christian"));
 });
