@@ -45,6 +45,17 @@ function syntheticMp3({ frames = 6 } = {}) {
   return Buffer.concat(Array.from({ length: frames }, () => frame));
 }
 
+function publishedLanes(published, lanes) {
+  const out = [];
+  for (const name of published) {
+    const stem = String(name).replace(/\.mp3$/u, "");
+    for (const topic of lanes) {
+      if (stem.endsWith(`-${topic}`)) out.push(topic);
+    }
+  }
+  return out;
+}
+
 async function makeStation(root, { lanes = ["dignity", "peace"], published = [], voices = [] } = {}) {
   const radio = path.join(root, "radio");
   await fs.mkdir(path.join(radio, "audio"), { recursive: true });
@@ -52,6 +63,11 @@ async function makeStation(root, { lanes = ["dignity", "peace"], published = [],
   await fs.writeFile(path.join(radio, "topics.txt"), `${lanes.join("\n")}\n`);
   for (const topic of lanes) {
     await fs.writeFile(path.join(radio, "lyrics", `song-${topic}.txt`), "[Verse]\nWe carry the light inside the room\n");
+  }
+  // A song already published for a lane must not sing the words this pass will
+  // write, or the duplicate guard would refuse the new song.
+  for (const topic of publishedLanes(published, lanes)) {
+    await fs.writeFile(path.join(radio, "lyrics", `song-${topic}.txt`), `[Verse]\nThe song already on the air for ${topic} says something else\n`);
   }
   // A channel with a voice of its own writes its own words: it does not reuse
   // the day lane's sheet. A sheet already written in that voice is seeded here,

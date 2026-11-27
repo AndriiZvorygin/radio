@@ -18,6 +18,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import { readId3Tags } from "./id3.mjs";
+import { parseTrackName } from "./catalogue.mjs";
 
 /**
  * The spoken identity of a set of lyrics: what a listener would hear, with the
@@ -90,12 +91,16 @@ export function lyricsFromBuffer(buffer) {
 /**
  * Every song already in the catalogue, with the words it sings.
  *
- * A song's words are read from its sheet where the catalogue can find one, and
- * from the song's own tag where it cannot. Both are the song's words; the tag
- * is the one copy that always travels with the audio.
+ * A song's words are read from its own tag first, because that copy always
+ * travels with the audio. A song made before the renderer kept the prompt there
+ * — an import, or an older render — has no words in its tag, so its sheet is
+ * read instead: the sheet is where the house wrote the words, and it is the
+ * same words. Only a song with neither is a song whose words are unknown.
  */
-export async function catalogueLyrics({ catalogueDirectory } = {}) {
+export async function catalogueLyrics({ catalogueDirectory, lyricsDirectory = "" } = {}) {
   const root = String(catalogueDirectory ?? "").trim();
+  const lyrics = String(lyricsDirectory ?? "").trim()
+    || (root ? path.join(path.dirname(root), "lyrics") : "");
   const songs = [];
   if (!root) return songs;
   let folders = [];
@@ -106,6 +111,18 @@ export async function catalogueLyrics({ catalogueDirectory } = {}) {
   } catch {
     return songs;
   }
+  const sheetText = async (filename) => {
+    if (!lyrics) return "";
+    const { engine, topic } = parseTrackName(filename);
+    for (const name of [`song-${engine}-${topic}.txt`, `song-${topic}.txt`]) {
+      try {
+        return await fs.readFile(path.join(lyrics, name), "utf8");
+      } catch {
+        // try the next one
+      }
+    }
+    return "";
+  };
   for (const folder of folders) {
     const directory = path.join(root, folder);
     let names = [];
@@ -122,14 +139,16 @@ export async function catalogueLyrics({ catalogueDirectory } = {}) {
       } catch {
         continue;
       }
-      const lyrics = lyricsFromBuffer(buffer);
-      if (!lyrics) continue;
+      const fromTag = lyricsFromBuffer(buffer);
+      const words = fromTag || await sheetText(name);
+      if (!words) continue;
       songs.push({
         filename: name,
         folder,
         filePath,
-        lyrics,
-        fingerprint: lyricsFingerprint(lyrics)
+        lyrics: words,
+        from: fromTag ? "tag" : "sheet",
+        fingerprint: lyricsFingerprint(words)
       });
     }
   }
@@ -177,16 +196,38 @@ export async function catalogueTitles({ catalogueDirectory } = {}) {
       continue;
     }
     for (const name of names) {
+      const filePath = path.join(directory, name);
       let buffer;
       try {
-        buffer = await fs.readFile(path.join(directory, name));
+        buffer = await fs.readFile(filePath);
       } catch {
         continue;
       }
-      const title = readId3Tags(buffer).title ?? "";
+      const tags = readId3Tags(buffer);
+      const title = tags.title ?? "";
       const key = titleFingerprint(title);
       if (!key) continue;
-      titles.push({ filename: name, folder, title: String(title).trim(), key });
+      // When a title is held by two songs, the one made first owns it: a title
+      // is written for a song, and a later song carrying it took it from the
+      // earlier one. The day a song was stamped is the house's own order, so it
+      // is compared before the file's age, which only decides between songs
+      // stamped on the same day.
+      const stamped = String(tags.date ?? "").trim();
+      const stampedMs = stamped ? Date.parse(stamped) : Number.NaN;
+      let fileMs = Number.NaN;
+      try {
+        fileMs = (await fs.stat(filePath)).mtimeMs;
+      } catch {
+        fileMs = Number.NaN;
+      }
+      titles.push({
+        filename: name,
+        folder,
+        title: String(title).trim(),
+        key,
+        madeAt: Number.isFinite(stampedMs) ? stampedMs : Number.NaN,
+        fileAt: Number.isFinite(fileMs) ? fileMs : Number.NaN
+      });
     }
   }
   return titles;
