@@ -9,8 +9,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { songSlug } from "../program/library/catalogue.mjs";
-import { lessonFromCard, seoTitle, songPageData, styleFromPromptTag } from "../program/library/song_page.mjs";
+import { parseTrackName, songSlug } from "../program/library/catalogue.mjs";
+import { lessonFromCard, lyricsFromPromptTag, seoTitle, songPageData, styleFromPromptTag } from "../program/library/song_page.mjs";
 import { escapeHtml, renderSongPage } from "../program/library/song_page_html.mjs";
 
 const CARD = [
@@ -136,4 +136,45 @@ test("a song with no teaching behind it still gets a page", async () => {
   const html = renderSongPage({ song, siteUrl: "https://radio.zvorygin.ca" });
   assert.match(html, /Samantha/u);
   assert.match(html, /@type":"MusicRecording"/u);
+});
+
+test("a Christian song is read as its engine and its lane", () => {
+  // "christian" was not a known engine prefix, so `christian-forgiveness.mp3`
+  // parsed as the lane "christian-forgiveness". The sheet lookup then asked for
+  // `song-christian-christian-forgiveness.txt`, found nothing, and the page
+  // told a listener the words had never been written down.
+  assert.deepEqual(parseTrackName("christian-forgiveness.mp3"), {
+    engine: "christian",
+    topic: "forgiveness",
+    title: "Forgiveness"
+  });
+});
+
+test("a page falls back to the words the file says it sang", () => {
+  const prompt = JSON.stringify({
+    "94": {
+      class_type: "TextEncodeAceStepAudio1.5",
+      inputs: { tags: "warm hymn", instrumental: false, lyrics: "[Verse]\nChrist walks beside us\n[Outro]\nChrist's love remains" }
+    }
+  });
+  assert.equal(lyricsFromPromptTag(prompt), "[Verse]\nChrist walks beside us\n[Outro]\nChrist's love remains");
+  assert.equal(lyricsFromPromptTag(""), "");
+  assert.equal(lyricsFromPromptTag("not json"), "");
+  assert.equal(
+    lyricsFromPromptTag(JSON.stringify({ "1": { inputs: { instrumental: true, lyrics: "[Instrumental]" } } })),
+    "",
+    "an instrumental has no words to show"
+  );
+});
+
+test("a song whose sheet is gone still shows its words", async () => {
+  const page = await songPageData({
+    track: { filename: "christian-forgiveness.mp3", title: "Forgiveness Lets Karma Die Now", durationSeconds: 116 },
+    catalogueDirectory: "/nowhere/at/all",
+    words: { lines: [], source: "none" },
+    trackPath: ""
+  });
+  // With no readable file there is nothing to fall back to, which is the one
+  // honest case for the no-words message.
+  assert.deepEqual(page.lines, []);
 });

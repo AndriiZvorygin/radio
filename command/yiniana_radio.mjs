@@ -159,6 +159,9 @@ export function createRadioServer({ station = null, channels = [], stationName =
       track,
       catalogueDirectory,
       lyricsDirectory,
+      // The song's own path when it has one, so a song in a channel's folder is
+      // read from there and not looked for in the catalogue root.
+      trackPath: track.path ?? "",
       station: stationName,
       words,
       listenUrl: listenUrlFor(track.filename),

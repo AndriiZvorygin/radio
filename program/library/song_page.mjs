@@ -46,6 +46,37 @@ export function styleFromPromptTag(value) {
 }
 
 /**
+ * The words a song was rendered with, read from its own prompt tag.
+ *
+ * The renderer keeps the whole prompt graph in the file, and the text encoder
+ * in that graph carries the lyrics the song actually sang. A song whose sheet
+ * has been moved or renamed still says what it sings, so the page is never left
+ * claiming there are no words when the file carries them.
+ */
+export function lyricsFromPromptTag(value) {
+  const text = String(value ?? "").trim();
+  if (!text) return "";
+  let graph;
+  try {
+    graph = JSON.parse(text);
+  } catch {
+    return "";
+  }
+  const nodes = graph?.prompt && typeof graph.prompt === "object" ? graph.prompt : graph;
+  for (const entry of Object.values(nodes ?? {})) {
+    const inputs = entry?.inputs;
+    if (!inputs || typeof inputs !== "object") continue;
+    if (inputs.instrumental === true) continue;
+    const lyrics = inputs.lyrics;
+    if (typeof lyrics !== "string") continue;
+    const words = lyrics.trim();
+    if (!words || /^\[Instrumental\]$/iu.test(words)) continue;
+    return words;
+  }
+  return "";
+}
+
+/**
  * The lesson lines of a learn card: the sections a listener would recognise as
  * the teaching behind the song.
  */
@@ -100,21 +131,29 @@ export async function songPageData({
   words = { lines: [], source: "none" },
   listenUrl = "",
   downloadUrl = "",
-  lyricsUrl = ""
+  lyricsUrl = "",
+  trackPath = ""
 } = {}) {
   const { engine, topic } = parseTrackName(track.filename);
   const lane = track.topic || topic;
-  const filePath = catalogueDirectory ? path.join(catalogueDirectory, track.filename) : "";
+  // A song found in a channel's folder carries where it was read from; a song
+  // without one is looked up in the catalogue root.
+  const filePath = String(trackPath ?? "").trim()
+    || (catalogueDirectory ? path.join(catalogueDirectory, track.filename) : "");
 
   let tags = {};
   let style = "";
+  let sung = "";
   if (filePath) {
     tags = await readSongTags({ filePath }).catch(() => ({}));
     try {
       const buffer = await fs.readFile(filePath);
-      style = styleFromPromptTag(readId3Tags(buffer).prompt ?? "");
+      const prompt = readId3Tags(buffer).prompt ?? "";
+      style = styleFromPromptTag(prompt);
+      sung = lyricsFromPromptTag(prompt);
     } catch {
       style = "";
+      sung = "";
     }
   }
 
@@ -127,7 +166,22 @@ export async function songPageData({
   const lesson = lessonFromCard(card);
 
   const title = String(tags.title ?? "").trim() || String(track.title ?? "").trim();
-  const lines = Array.isArray(words?.lines) ? words.lines : [];
+  // The sheet and its timings are the best words a page can show, because they
+  // carry the time of every line. A song whose sheet has gone still says what
+  // it sings in its own prompt tag, so the page falls back to that rather than
+  // telling a listener the words were never written down.
+  let lines = Array.isArray(words?.lines) ? words.lines : [];
+  if (!lines.length && sung) {
+    lines = sung
+      .split(/\r?\n/u)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const section = /^\[([^\]]+)\]$/u.exec(line);
+        return section ? { text: "", section: section[1] } : { text: line };
+      })
+      .filter((line) => line.text || line.section);
+  }
 
   return {
     filename: track.filename,

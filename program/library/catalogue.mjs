@@ -10,8 +10,9 @@ import { inContract } from "./rotation.mjs";
 // `radio/audio/<engine>-<topic>.mp3`. The engine prefix is known, so the
 // topic can be read off the name without guessing where the engine ends.
 // "az" is Andrii Zvorygin, the house's own voice, for the songs the house
-// made before the radio. "night" is the voice of the night channel.
-const ENGINE_PREFIXES = ["ace-step", "yue2", "az", "night"];
+// made before the radio. "night" is the voice of the night channel, and
+// "christian" the voice of the Christian programme.
+const ENGINE_PREFIXES = ["ace-step", "yue2", "az", "night", "christian"];
 
 function titleCase(text) {
   return String(text ?? "")
