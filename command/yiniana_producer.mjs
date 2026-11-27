@@ -487,8 +487,12 @@ async function ensureSheet({ repoRoot, topic, radioDirectory, engine = "", own =
       // no sheet yet
     }
   }
-  if (own) {
-    // The words of the lane, taken into the voice of the channel.
+  // A channel with its own voice keeps a sheet of its own, taken from the
+  // lane's. On a rebuild that sheet does not exist yet — the words are about to
+  // be written again — so taking it first would put the OLD words back and skip
+  // the research entirely. The rebuild writes the lane's words and takes them
+  // into the voice at the end, with every other sheet.
+  if (own && !rebuild) {
     const lanePath = wordPathsFor({ lyricsDirectory, topic }).sheetPath;
     try {
       await fs.access(lanePath);
@@ -523,6 +527,13 @@ async function ensureSheet({ repoRoot, topic, radioDirectory, engine = "", own =
     "ob", "text", topic, "to", "name", "topic", "ya",
     "ob", "text", radioDirectory, "to", "name", "radio_dir"
   ], { cwd: repoRoot, label: "song sheet" });
+  // The song step writes the lane's sheet. A channel with a voice of its own
+  // sings its own copy, so the words are taken into that voice now.
+  if (own) {
+    const lanePath = wordPathsFor({ lyricsDirectory, topic }).sheetPath;
+    await keepFile({ from: lanePath, to: words.sheetPath });
+    log(`took the new words of ${topic} into the voice of ${engine}`);
+  }
   await fs.access(words.sheetPath);
   return words.sheetPath;
 }

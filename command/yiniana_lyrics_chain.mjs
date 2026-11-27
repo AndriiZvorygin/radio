@@ -32,7 +32,13 @@ export const DEFAULT_MAX_FILES = 40;
 export const DEFAULT_CONTEXT_LINES = 2;
 export const DEFAULT_MAX_SOURCE_BYTES = 96 * 1024;
 export const DEFAULT_MAX_FILE_BYTES = 256 * 1024;
-export const LEARN_PIPELINE_TIMEOUT_MS = 45 * 60 * 1000;
+// How long the learn pass may take. The pass is a 9B mind reading a hundred
+// kilobytes of corpus and answering in card sections, and a hard topic can take
+// the better part of an hour; the ceiling was 45 minutes, which a slow reading
+// of a large source ran into. The house can set its own.
+export const LEARN_PIPELINE_TIMEOUT_MS = Number(process.env.PYA_LEARN_TIMEOUT_MS) > 0
+  ? Number(process.env.PYA_LEARN_TIMEOUT_MS)
+  : 120 * 60 * 1000;
 export const DEFAULT_CARD_DEPTH = "radio";
 
 // --------------------------------------------------------------------- paths

@@ -110,13 +110,23 @@ export function underfilledLanes({ published = [], channels = [] } = {}) {
  * sings, so a rebuild adds a second reading of a teaching rather than filling
  * a gap.
  *
- * The draw is over lanes that hold a song, because a lane with none is what the
- * producer fills without being asked. Lanes that hold the fewest songs come up
- * more often, so rebuilding also repairs balance as it goes.
+ * The draw is over lanes of the channels being filled that hold a song. A lane
+ * of another channel is not a candidate: a producer filling only the night
+ * programme cannot sing a lane the night programme does not carry. A lane with
+ * no song is not a candidate either, because filling a gap is what the producer
+ * does without being asked.
+ *
+ * Lanes that hold the fewest songs come up more often, so rebuilding also
+ * repairs balance as it goes.
  */
 export function pickRebuildLane({ published = [], channels = [], random = Math.random } = {}) {
   const { lanes } = catalogueBalance({ published, channels });
-  const sung = [...lanes.entries()].filter(([, count]) => count > 0);
+  // Only the lanes the channels of this run actually sing.
+  const inPlay = new Set();
+  for (const channel of channels) {
+    for (const lane of channel.lanes ?? []) inPlay.add(lane);
+  }
+  const sung = [...lanes.entries()].filter(([lane, count]) => count > 0 && inPlay.has(lane));
   if (!sung.length) return null;
   // Weight a lane by how few songs it holds: the emptiest lane is rebuilt most
   // often, and every lane with a song is still a candidate.

@@ -809,3 +809,56 @@ test("a sheet too long for its channel is refused rather than crammed", async ()
 
   await fs.rm(root, { recursive: true, force: true });
 });
+
+test("a rebuild of a night lane researches the words instead of copying the old ones", async () => {
+  // A channel with its own voice keeps a sheet of its own, taken from the
+  // lane's. A rebuild has to write the lane's words first: taking the sheet
+  // before the research put the OLD words back and skipped the research, so a
+  // night rebuild was a no-op that looked like a new song.
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "yiniana-producer-"));
+  const radio = await makeStation(root, { lanes: ["peace"], published: [] });
+  const sheetPath = path.join(radio, "lyrics", "song-peace.txt");
+  const voicePath = path.join(radio, "lyrics", "song-night-peace.txt");
+  await fs.writeFile(sheetPath, "[Verse]\nThe old words of the lane\n", "utf8");
+  await fs.writeFile(voicePath, "[Verse]\nThe old words of the lane\n", "utf8");
+  await fs.writeFile(path.join(radio, "audio", "night-peace.mp3"), syntheticMp3());
+
+  const research = [];
+  await produce({
+    repoRoot: root,
+    lanesFile: "radio/topics.txt",
+    channels: channelsOf("night | night | 75 | plain Mennonite hymn | peace", ["peace"]),
+    engines: ["night"],
+    workflows: { night: "audio_ace_step_1_5_xl_turbo" },
+    durations: { night: 240 },
+    catalogueDirectory: "radio/audio",
+    radioDirectory: radio,
+    seeds: 1,
+    songsPerRun: 1,
+    minRecovery: 10,
+    rebuildPerRun: 1,
+    // The song step, stubbed: a rebuild writes NEW words for the lane.
+    sheet: async ({ topic, rebuild }) => {
+      research.push(rebuild);
+      const lanePath = path.join(radio, "lyrics", `song-${topic}.txt`);
+      await fs.writeFile(lanePath, "[Verse]\nThe new words of the lane\n", "utf8");
+      const own = path.join(radio, "lyrics", `song-night-${topic}.txt`);
+      await fs.writeFile(own, "[Verse]\nThe new words of the lane\n", "utf8");
+      return own;
+    },
+    render: async ({ outputPath }) => {
+      await fs.writeFile(outputPath, syntheticMp3());
+      return outputPath;
+    },
+    score: async () => ({ percent: 40, hits: 40, total: 100, transcript: "words" }),
+    measure: async () => 75,
+    name: writeName,
+    publish: async ({ sourcePath, catalogueDirectory, filename }) =>
+      publishSong({ sourcePath, catalogueDirectory, filename }),
+    log: () => {}
+  });
+
+  assert.deepEqual(research, [true], "the rebuild asked for fresh words");
+
+  await fs.rm(root, { recursive: true, force: true });
+});

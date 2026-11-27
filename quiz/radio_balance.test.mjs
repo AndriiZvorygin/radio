@@ -83,3 +83,18 @@ test("a lane is found in the channel that sings it", () => {
   assert.equal(channelForLane("anger", CHANNELS)?.engine, "ace-step");
   assert.equal(channelForLane("nowhere", CHANNELS), null);
 });
+
+test("a rebuild never picks a lane of a channel this run is not filling", () => {
+  // A producer filling only the night programme cannot sing a day lane: there
+  // is no channel for it in this run, so the song would be abandoned after the
+  // research had already been paid for.
+  const nightOnly = [CHANNELS[1]];
+  const published = [
+    "ace-step-peace.mp3", "ace-step-anger.mp3",
+    "night-peace.mp3", "night-silence.mp3"
+  ];
+  for (let draw = 0; draw < 200; draw += 1) {
+    const lane = pickRebuildLane({ published, channels: nightOnly, random: () => draw / 200 });
+    assert.ok(["peace", "silence"].includes(lane), `a lane of the night channel was chosen, got ${lane}`);
+  }
+});
