@@ -198,6 +198,34 @@ that describes the previous reading.
 `radio rebuild count` is how many rebuilds a pass may make; `0` leaves the
 station filling gaps only.
 
+### How long a song may be, and what fits
+
+A song is as long as its words take to sing, and a slow channel sings **fewer
+words a second**: the day programme's density (1.8 words/s at 128 bpm) stretched
+over 75 bpm is 1.06 words/s. The ceiling is 240 s, because at 282 s ACE-Step
+returns an instrumental with no voice at all.
+
+So the words a channel can carry are
+
+- day: `240 x 1.8 x 128/128` = **432 words**
+- night: `240 x 1.8 x 75/128` = **253 words**
+
+A full hymn sheet is about 300-370 words. It fits the day channel and does not
+fit the night one, and the length used to be clamped silently at the ceiling, so
+a night song was the same words crammed: 1.23-1.41 words/s against a 1.06 target.
+That is the "does not feel like 75 bpm" symptom, and it is arithmetic, not taste.
+
+`program/library/length.mjs` now says so plainly: `sheetFits` reports how fast a
+sheet would actually be sung, and `lyricCapacity` is the number to stay under.
+
+`program/library/shape.mjs` shortens a sheet by **taking sections away**, never
+by asking a model to say the same thing in fewer words: `full` is the shape the
+ceremony writes, then `short` (two verses, the first chorus, bridge, the LAST
+chorus, outro), then `brief`. Lines are never paraphrased, the closing chorus is
+always kept, and the full sheet is saved beside the short one as
+`<sheet>.full.txt`. A sheet that still does not fit at the briefest shape is
+**refused**, not crammed.
+
 ### Balance
 
 `program/library/balance.mjs` counts what the catalogue holds per lane and per

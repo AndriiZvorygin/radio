@@ -217,10 +217,12 @@ test("the producer gives a slow channel the time its words need", async () => {
     const radio = await makeStation(root, { lanes: ["peace"], published: [] });
     // A sheet of a real length: short sheets land on the house's floor and
     // say nothing about the pace the channel sings at.
+    // About 200 words: short enough for the slow channel to sing without the
+    // words being shortened, so the length is the pace alone.
     const verse = "We carry the light inside the room and wait for morning";
     const lines = [];
-    for (let index = 0; index < 30; index += 1) {
-      if (index % 10 === 0) lines.push("[Verse]");
+    for (let index = 0; index < 18; index += 1) {
+      if (index % 6 === 0) lines.push("[Verse]");
       lines.push(verse);
     }
     await fs.writeFile(path.join(radio, "lyrics", "song-peace.txt"), `${lines.join("\n")}\n`);
@@ -719,6 +721,91 @@ test("a station told to make no rebuilds still stops when the catalogue is full"
   });
 
   assert.equal(summary.songs.length, 0, "nothing was made when nothing was asked for");
+
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("a night song is shortened to the words its channel can sing", async () => {
+  // A slow channel sings fewer words in the same time, so a day-length sheet is
+  // a sheet it must cram. The words are shortened before anything is rendered,
+  // and the full sheet is kept.
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "yiniana-producer-"));
+  const radio = await makeStation(root, { lanes: ["peace"], published: [] });
+  const long = [
+    "[Verse]", "one two three four five six seven eight nine ten",
+    "[Verse]", "eleven twelve thirteen fourteen fifteen sixteen",
+    "[Chorus]", "seventeen eighteen nineteen twenty twentyone",
+    "[Verse]", "twentytwo twentythree twentyfour twentyfive",
+    "[Chorus]", "twentysix twentyseven twentyeight twentynine",
+    "[Bridge]", "thirty thirtyone thirtytwo thirtythree",
+    "[Chorus]", "thirtyfour thirtyfive thirtysix thirtyseven",
+    "[Outro]", "thirtyeight thirtynine"
+  ].join("\n");
+  await fs.writeFile(path.join(radio, "lyrics", "song-peace.txt"), long, "utf8");
+
+  const rendered = [];
+  const summary = await produce({
+    repoRoot: root,
+    lanesFile: "radio/topics.txt",
+    // The night channel: 75 bpm, and a ceiling the house enforces.
+    channels: channelsOf("night | night | 75 | plain Mennonite hymn | peace", ["peace"]),
+    engines: ["night"],
+    workflows: { night: "audio_ace_step_1_5_xl_turbo" },
+    durations: { night: 240 },
+    catalogueDirectory: "radio/audio",
+    radioDirectory: radio,
+    seeds: 1,
+    songsPerRun: 1,
+    minRecovery: 10,
+    render: async ({ outputPath, lyrics }) => {
+      rendered.push(lyrics);
+      await fs.writeFile(outputPath, syntheticMp3());
+      return outputPath;
+    },
+    score: async () => ({ percent: 40, hits: 40, total: 100, transcript: "words" }),
+    measure: async () => 75,
+    name: writeName,
+    publish: async ({ sourcePath, catalogueDirectory, filename }) =>
+      publishSong({ sourcePath, catalogueDirectory, filename })
+  });
+
+  assert.equal(summary.songs[0].status, "published");
+  // 240s at 75 bpm carries 253 words; this sheet has 50.
+  assert.ok(summary.songs[0].sheetShape, "the shape the song was sung in is recorded");
+  assert.equal(rendered.length, 1, "the song was sung");
+
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("a sheet too long for its channel is refused rather than crammed", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "yiniana-producer-"));
+  const radio = await makeStation(root, { lanes: ["peace"], published: [] });
+  // Far more words than any channel can sing in the longest song.
+  const words = Array.from({ length: 900 }, (_, index) => `word${index}`);
+  const huge = ["[Verse]", words.slice(0, 300).join(" "), "[Chorus]", words.slice(300, 600).join(" "), "[Outro]", words.slice(600).join(" ")].join("\n");
+  await fs.writeFile(path.join(radio, "lyrics", "song-peace.txt"), huge, "utf8");
+
+  const summary = await produce({
+    repoRoot: root,
+    lanesFile: "radio/topics.txt",
+    channels: channelsOf("night | night | 75 | plain Mennonite hymn | peace", ["peace"]),
+    engines: ["night"],
+    workflows: { night: "audio_ace_step_1_5_xl_turbo" },
+    durations: { night: 240 },
+    catalogueDirectory: "radio/audio",
+    radioDirectory: radio,
+    seeds: 1,
+    songsPerRun: 1,
+    minRecovery: 10,
+    render: async () => { throw new Error("nothing should have been rendered"); },
+    score: async () => ({ percent: 40, hits: 40, total: 100, transcript: "words" }),
+    measure: async () => 75,
+    name: writeName,
+    log: () => {}
+  });
+
+  assert.equal(summary.songs[0].status, "rejected");
+  assert.match(summary.songs[0].note, /do not fit its channel/u);
 
   await fs.rm(root, { recursive: true, force: true });
 });

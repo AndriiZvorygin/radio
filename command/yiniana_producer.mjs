@@ -15,7 +15,8 @@ import { fileURLToPath } from "node:url";
 import { interpret } from "../../../../program/bridge/index.mjs";
 import { resolveConfigBool, resolveConfigMap, resolveConfigMapNum, resolveConfigMapText, resolveConfigNum, resolveConfigText } from "../../../../program/configure/env.mjs";
 import { channelLanes, channelProgrammes, parseChannels, readChannels } from "../program/library/channels.mjs";
-import { countSheetWords, songLength } from "../program/library/length.mjs";
+import { countSheetWords, lyricCapacity, sheetFits, songLength } from "../program/library/length.mjs";
+import { shortenSheet } from "../program/library/shape.mjs";
 import { styleRequest } from "../program/library/style.mjs";
 import { baseStyleFor } from "../program/library/workflow_style.mjs";
 import { parseLanes } from "../program/library/rotation.mjs";
@@ -640,7 +641,33 @@ export async function produce({
         summary.songs.push(record);
         continue;
       }
-      const lyrics = await fs.readFile(sheetPath, "utf8");
+      const written = await fs.readFile(sheetPath, "utf8");
+      // A sheet is as long as its words take to sing, and a slow channel sings
+      // fewer words in the same time. A sheet longer than its channel can hold
+      // is not a longer song: it is the same song crammed, because the length
+      // is clamped to the ceiling when the render is made. So the words are
+      // shortened to fit before anything is sung.
+      const ceiling = Number(durations[item.engine] ?? DEFAULT_DURATION_SECONDS);
+      const capacity = lyricCapacity({ bpm: item.bpm, maximumSeconds: ceiling });
+      const shaped = shortenSheet(written, { capacity });
+      if (!shaped.fit) {
+        record.status = "rejected";
+        record.note = `the words of ${item.topic} do not fit its channel: ${shaped.words} words, and ${item.bpm || "base"} bpm sings ${capacity} in ${ceiling}s`;
+        log(record.note);
+        summary.songs.push(record);
+        continue;
+      }
+      let lyrics = shaped.text;
+      if (shaped.shortened) {
+        // The full sheet is kept beside the short one, because the words the
+        // ceremony wrote are worth more than the arrangement the channel needs.
+        const fullPath = sheetPath.replace(/\.txt$/u, ".full.txt");
+        await fs.writeFile(fullPath, written, "utf8");
+        await fs.writeFile(sheetPath, shaped.text, "utf8");
+        log(`shortened the words of ${item.topic} from ${shaped.words} to fit ${capacity} words at ${item.bpm} bpm (${shaped.shape} shape)`);
+        lyrics = await fs.readFile(sheetPath, "utf8");
+      }
+      record.sheetShape = shaped.shape;
       // The song is as long as its words take to sing at the pace of its
       // channel: the same sheet sung slow is a longer song than the same sheet
       // sung fast. The configured length of the engine is the longest a song of
@@ -649,8 +676,16 @@ export async function produce({
       const duration = songLength({
         words: countSheetWords(lyrics),
         bpm: item.bpm,
-        maximumSeconds: Number(durations[item.engine] ?? DEFAULT_DURATION_SECONDS)
+        maximumSeconds: ceiling
       });
+      const fit = sheetFits({ words: countSheetWords(lyrics), bpm: item.bpm, maximumSeconds: ceiling });
+      if (!fit.fits) {
+        record.status = "rejected";
+        record.note = `the words still do not fit after shortening: ${fit.words} words sung over ${fit.secondsAllowed}s is ${fit.wordsPerSecondSung.toFixed(2)} words a second`;
+        log(record.note);
+        summary.songs.push(record);
+        continue;
+      }
       record.durationSeconds = duration;
       // The song is named before it is sung: a player shows the name a
       // listener would remember, not the lane the song was made for.

@@ -34,6 +34,60 @@ export const MINIMUM_SECONDS = 90;
 export const MAXIMUM_SECONDS = 240;
 
 /**
+ * How fast a channel sings, in words a second.
+ *
+ * The day programme's density is the yardstick; a channel at another tempo
+ * sings the same density stretched in proportion to its beats. A slow channel
+ * therefore sings FEWER words a second, which is why a sheet that fits the day
+ * programme does not fit the night one.
+ */
+export function channelDensity({ bpm = 0, baseBpm = BASE_BPM, wordsPerSecond = BASE_WORDS_PER_SECOND } = {}) {
+  const base = Number(baseBpm) || BASE_BPM;
+  const pace = Number(bpm) > 0 ? Number(bpm) : base;
+  return (Number(wordsPerSecond) || BASE_WORDS_PER_SECOND) * (pace / base);
+}
+
+/**
+ * How many words a channel can sing in the longest song the house will sing.
+ *
+ * This is the number a sheet has to stay under. The day channel can carry far
+ * more words than the night channel in the same time, because it sings them
+ * faster.
+ */
+export function lyricCapacity({ bpm = 0, maximumSeconds = MAXIMUM_SECONDS, ...rest } = {}) {
+  const density = channelDensity({ bpm, ...rest });
+  const ceiling = Math.max(0, Math.min(MAXIMUM_SECONDS, Number(maximumSeconds) || MAXIMUM_SECONDS));
+  return Math.floor(ceiling * density);
+}
+
+/**
+ * Does this sheet fit its channel?
+ *
+ * A song is as long as its words take to sing, so a sheet longer than the
+ * channel can hold is not a longer song: it is the same song crammed. The
+ * length is clamped to the ceiling when the render is made, so the cramming was
+ * invisible; this says so plainly, and a caller can refuse the sheet instead of
+ * singing it too fast.
+ */
+export function sheetFits({ words = 0, bpm = 0, maximumSeconds = MAXIMUM_SECONDS, ...rest } = {}) {
+  const count = Math.max(0, Number(words) || 0);
+  const density = channelDensity({ bpm, ...rest });
+  const capacity = lyricCapacity({ bpm, maximumSeconds, ...rest });
+  const secondsNeeded = density > 0 ? count / density : 0;
+  const ceiling = Math.max(0, Math.min(MAXIMUM_SECONDS, Number(maximumSeconds) || MAXIMUM_SECONDS));
+  return {
+    fits: count <= capacity,
+    words: count,
+    capacity,
+    density,
+    secondsNeeded: Math.round(secondsNeeded),
+    secondsAllowed: ceiling,
+    // How fast the song would actually be sung once the ceiling clamped it.
+    wordsPerSecondSung: ceiling > 0 ? count / ceiling : 0
+  };
+}
+
+/**
  * The words of a sheet, counted the way a singer counts them: the sung lines
  * only, never the section marks.
  */
