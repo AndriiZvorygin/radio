@@ -151,6 +151,28 @@ export function laneLabel(topic) {
     .join(" ");
 }
 
+/**
+ * The address of a song's page: its own name, made readable in a url.
+ */
+export function songSlug(track = {}) {
+  const { engine, topic } = parseTrackName(track.filename ?? "");
+  const clean = (text) => String(text ?? "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, "-")
+    .replace(/^-+|-+$/gu, "")
+    .slice(0, 70)
+    .replace(/-+$/gu, "");
+  const fromTitle = clean(track.title);
+  // The name a listener remembers is the name of the page, but two songs of the
+  // station can carry the same name: the day song and the night song of one lane
+  // sing the same words, so they are named the same. The voice and the lane keep
+  // them apart, and the listener still reads the name first.
+  const fromLane = clean(`${engine} ${topic}`) || clean(topic) || "song";
+  return fromTitle ? `${fromTitle}-${fromLane}` : fromLane;
+}
+
 export function publicCatalogue(tracks = []) {
   return tracks.map((track) => ({
     filename: track.filename,
@@ -164,6 +186,10 @@ export function publicCatalogue(tracks = []) {
     durationSeconds: track.durationSeconds,
     lyricSheet: track.lyricSheet ? path.basename(track.lyricSheet) : "",
     listenUrl: listenUrlFor(track.filename),
-    downloadUrl: downloadUrlFor(track.filename)
+    downloadUrl: downloadUrlFor(track.filename),
+    // The page of the song, where its words, its style and its teaching are
+    // written out. A listener arrives there from a search engine or from the
+    // catalogue; the address is built from the name, so it is stable.
+    pageUrl: `/song/${songSlug(track)}`
   }));
 }

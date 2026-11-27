@@ -181,7 +181,53 @@ export function readId3Tags(buffer) {
   for (const field of FRAME_FIELDS) {
     tags[field.key] = readId3Frame(buffer, field.id);
   }
+  // The renderer keeps the whole prompt graph in a user-defined text frame: the
+  // style a song was sung in, and the words it was handed. That frame is not a
+  // field a player shows, but the song's own page does.
+  tags.prompt = readUserTextFrame(buffer, "prompt");
   return tags;
+}
+
+/**
+ * The body of a user-defined text frame, by its description.
+ *
+ * A TXXX frame is an encoding byte, a description, a null, and the value. The
+ * description is what the writer chose to call it, so it is read rather than
+ * assumed.
+ */
+export function readUserTextFrame(buffer, description) {
+  const wanted = String(description ?? "").trim().toLowerCase();
+  if (!wanted) return "";
+  for (const frame of id3Frames(buffer)) {
+    if (frame.id !== "TXXX") continue;
+    const data = frame.data;
+    if (!data || data.length < 2) continue;
+    const encoding = data[0];
+    const body = data.subarray(1);
+    const isUtf16 = encoding === 1 || encoding === 2;
+    let name = "";
+    let value = Buffer.alloc(0);
+    if (isUtf16) {
+      let end = 0;
+      for (let index = 0; index + 1 < body.length; index += 2) {
+        if (body[index] === 0 && body[index + 1] === 0) { end = index; break; }
+      }
+      name = (encoding === 2 ? swap16(body.subarray(0, end)) : body.subarray(0, end)).toString("utf16le");
+      value = body.subarray(end + 2);
+    } else {
+      const end = body.indexOf(0);
+      if (end < 0) continue;
+      name = body.subarray(0, end).toString("latin1");
+      value = body.subarray(end + 1);
+    }
+    if (name.trim().toLowerCase() !== wanted) continue;
+    if (isUtf16) {
+      const text = encoding === 2 ? swap16(value) : value;
+      return text.toString("utf16le").replace(/\0+$/u, "");
+    }
+    return value.toString("utf8").replace(/\0+$/u, "");
+  }
+  return "";
 }
 
 /**

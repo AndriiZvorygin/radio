@@ -18,11 +18,14 @@ import { fileURLToPath } from "node:url";
 
 import { interpret } from "../../../../program/bridge/index.mjs";
 import { resolveConfigMap, resolveConfigNum, resolveConfigText } from "../../../../program/configure/env.mjs";
-import { publicCatalogue, scanCatalogue } from "../program/library/catalogue.mjs";
+import { publicCatalogue, scanCatalogue, songSlug } from "../program/library/catalogue.mjs";
+import { escapeHtml as pageUrlEscape } from "../program/library/song_page_html.mjs";
 import { channelByName, channelProgrammes, readChannels } from "../program/library/channels.mjs";
 import { DOWNLOAD_PREFIX, LISTEN_PREFIX, downloadNameFor, downloadNameFromPath, downloadUrlFor, listenUrlFor, resolveDownloadPath } from "../program/library/download.mjs";
 import { alignedPathFor, readWords, transcriptPathFor } from "../program/library/ticker.mjs";
 import { renderStationPage } from "../program/library/page.mjs";
+import { songPageData } from "../program/library/song_page.mjs";
+import { renderSongPage } from "../program/library/song_page_html.mjs";
 import { orderTracks, readLanes, readRotation } from "../program/library/rotation.mjs";
 import { createRadioStation, programmeShape } from "../program/library/station.mjs";
 import { loadDefaultConfig } from "../../../../command/run_pya_helpers.mjs";
@@ -122,7 +125,7 @@ export function publicChannels(channels = []) {
  * The station listens to the open internet, so nothing a stranger sends may
  * take it down: a malformed request is answered and the house keeps playing.
  */
-export function createRadioServer({ station = null, channels = [], stationName = DEFAULT_STATION_NAME, catalogueDirectory = "" } = {}) {
+export function createRadioServer({ station = null, channels = [], stationName = DEFAULT_STATION_NAME, catalogueDirectory = "", siteUrl = "" } = {}) {
   const programmes = Array.isArray(channels) && channels.length
     ? channels
     : (station ? [{ name: "", station }] : []);
@@ -131,6 +134,46 @@ export function createRadioServer({ station = null, channels = [], stationName =
   // A song of any channel may be taken home: the catalogue of the station is
   // one catalogue, and the channels are programmes inside it.
   const everyTrack = () => programmes.flatMap((channel) => channel.station?.tracks ?? []);
+  const lyricsDirectory = path.resolve(path.dirname(catalogueDirectory || "."), "lyrics");
+
+  // Everything a song's page shows, read from the files that hold the song.
+  const buildSongPage = async (track) => {
+    const words = await readWords({
+      sheetPath: track.lyricSheet,
+      alignedPath: alignedPathFor(track.lyricSheet),
+      transcriptPath: transcriptPathFor(track.lyricSheet),
+      durationSeconds: track.durationSeconds
+    });
+    const page = await songPageData({
+      track,
+      catalogueDirectory,
+      lyricsDirectory,
+      station: stationName,
+      words,
+      listenUrl: listenUrlFor(track.filename),
+      downloadUrl: downloadUrlFor(track.filename)
+    });
+    return { ...page, lyricsUrl: `/song/${page.slug}` };
+  };
+
+  // The sitemap names every song's page. Building it reads every song's file, so
+  // it is built once and kept until the catalogue changes rather than rebuilt
+  // for every request a crawler makes.
+  let sitemapCache = { at: 0, body: "" };
+  const buildSitemap = async () => {
+    if (sitemapCache.body && Date.now() - sitemapCache.at < 10 * 60 * 1000) return sitemapCache.body;
+    const urls = [];
+    for (const track of everyTrack()) {
+      const page = await buildSongPage(track);
+      if (!page.slug) continue;
+      const loc = siteUrl ? `${siteUrl}/song/${page.slug}` : `/song/${page.slug}`;
+      const lastmod = page.date ? `<lastmod>${page.date}</lastmod>` : "";
+      urls.push(`<url><loc>${pageUrlEscape(loc)}</loc>${lastmod}</url>`);
+    }
+    const body = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`;
+    sitemapCache = { at: Date.now(), body };
+    return body;
+  };
 
   const handle = async (req, res) => {
     let pathname = "/";
@@ -317,6 +360,67 @@ export function createRadioServer({ station = null, channels = [], stationName =
       });
       return;
     }
+    // The page of one song. A listener who arrives from a search engine needs
+    // to know what a song teaches before pressing play, and the words are what
+    // a search engine can read.
+    const askedPage = /^\/song\/([a-z0-9-]+)$/u.exec(pathname);
+    if (askedPage) {
+      const slug = askedPage[1];
+      let found = null;
+      // A song is addressed by the name it carries in its own file, which the
+      // catalogue advertises, and by its lane and voice, which is what a link
+      // saved before the song was named still says. The name lives in the file
+      // rather than in the station's own track, so the page is built before it
+      // can be matched.
+      for (const track of everyTrack()) {
+        const page = await buildSongPage(track);
+        if (page.slug === slug || songSlug({ filename: track.filename }) === slug) {
+          found = page;
+          break;
+        }
+      }
+      if (!found) {
+        const notFound = `<!doctype html><meta charset="utf-8"><title>No such song</title><p>No song of this station is called that. <a href="/">Tune in</a>.`;
+        res.writeHead(404, {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          "content-length": Buffer.byteLength(notFound)
+        });
+        res.end(notFound);
+        return;
+      }
+      const body = renderSongPage({ song: { ...found, siteUrl }, station: stationName, siteUrl });
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "public, max-age=300",
+        "x-content-type-options": "nosniff",
+        "content-length": Buffer.byteLength(body)
+      });
+      res.end(body);
+      return;
+    }
+    // What a search engine reads first: which pages exist, and which of them
+    // are the real address.
+    if (pathname === "/sitemap.xml") {
+      const body = await buildSitemap();
+      res.writeHead(200, {
+        "content-type": "application/xml; charset=utf-8",
+        "cache-control": "public, max-age=600",
+        "content-length": Buffer.byteLength(body)
+      });
+      res.end(body);
+      return;
+    }
+    if (pathname === "/robots.txt") {
+      const body = `User-agent: *\nAllow: /\n${siteUrl ? `Sitemap: ${siteUrl}/sitemap.xml\n` : ""}`;
+      res.writeHead(200, {
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "public, max-age=600",
+        "content-length": Buffer.byteLength(body)
+      });
+      res.end(body);
+      return;
+    }
     if (pathname.startsWith(LISTEN_PREFIX)) {
       // The song itself, for a listener who wants to hear it in the page rather
       // than take it home. It is the same file the download serves, with the
@@ -459,7 +563,15 @@ export async function startRadioStation({ cwd = process.cwd(), listen = true } =
   await loadDefaultConfig({ cwd, interpretFn: interpret });
   const host = resolveConfigText("radio host") || DEFAULT_HOST;
   const port = Number(resolveConfigNum("radio port") || DEFAULT_PORT);
-  const catalogueDirectory = path.resolve(cwd, resolveConfigText("radio catalogue") || DEFAULT_CATALOGUE);
+  // The catalogue of the station is the one the environment names when it
+  // names one. A radio checked out under pyash keeps its audio outside the
+  // checkout, and the config path is relative to the checkout, so resolving it
+  // there finds an empty folder: the songs would be served from one directory
+  // and their pages built from another.
+  const namedCatalogue = String(process.env.PYA_RADIO_CATALOGUE ?? "").trim();
+  const catalogueDirectory = namedCatalogue
+    ? path.resolve(namedCatalogue)
+    : path.resolve(cwd, resolveConfigText("radio catalogue") || DEFAULT_CATALOGUE);
   const lyricsDirectory = path.resolve(path.dirname(catalogueDirectory), "lyrics");
   const stationName = resolveConfigText("radio station name") || DEFAULT_STATION_NAME;
   const programmes = await stationProgrammes({ cwd });
@@ -491,7 +603,8 @@ export async function startRadioStation({ cwd = process.cwd(), listen = true } =
     station.start();
     return { ...programme, station };
   });
-  const { server } = createRadioServer({ channels, stationName, catalogueDirectory });
+  const siteUrl = String(resolveConfigText("radio station url") ?? "").trim().replace(/\/+$/u, "");
+  const { server } = createRadioServer({ channels, stationName, catalogueDirectory, siteUrl });
   const rescan = setInterval(async () => {
     const next = await buildProgramme();
     let changed = 0;

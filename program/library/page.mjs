@@ -100,6 +100,9 @@ export function renderStationPage({ stationName = "Radio", channels = [], channe
   li .download { margin-left: .6rem; color: #d8a657; font-size: .85rem; text-decoration: none;
                  border-bottom: 1px solid #4a3d22; }
   li .download:hover { color: #e6b76e; }
+  li .lyrics { margin-left: .6rem; color: #9aa7c7; font-size: .85rem; text-decoration: none;
+               border-bottom: 1px solid #2d3444; }
+  li .lyrics:hover { color: #b8c4e0; }
   a.download { display: inline-block; margin-left: .6rem; padding: .35rem .8rem; border-radius: .4rem;
                border: 1px solid #4a3d22; color: #d8a657; font-size: .85rem; text-decoration: none; }
   a.download:hover { background: #1d212a; }
@@ -610,6 +613,16 @@ ${picker}
         playChosenSong(track);
       });
       item.append(listen);
+      // The page of the song: its words, the style it was sung in, and the
+      // teaching under it. A listener who wants to know what a song is about
+      // reads it there rather than taking the file home.
+      if (track.pageUrl) {
+        const words = document.createElement("a");
+        words.className = "lyrics";
+        words.href = track.pageUrl;
+        words.textContent = "Lyrics";
+        item.append(words);
+      }
       const link = downloadLink(track.downloadUrl, "Download");
       if (link) item.append(link);
       list.append(item);

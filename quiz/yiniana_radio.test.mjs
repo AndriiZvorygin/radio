@@ -310,6 +310,7 @@ test("the catalogue keeps its private details to itself", async () => {
     "lane",
     "listenUrl",
     "lyricSheet",
+    "pageUrl",
     "title",
     "topic"
   ]);

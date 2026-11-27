@@ -1,0 +1,139 @@
+// The page of one song.
+//
+// A catalogue row is enough for someone already listening. A listener who
+// arrives from a search engine needs to know what a song teaches before pressing
+// play, and a search engine needs words it can read. These quizzes pin the page's
+// content and the two things that make it findable: a name built from the song's
+// own line, and structured data that says what the page says.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { songSlug } from "../program/library/catalogue.mjs";
+import { lessonFromCard, seoTitle, songPageData, styleFromPromptTag } from "../program/library/song_page.mjs";
+import { escapeHtml, renderSongPage } from "../program/library/song_page_html.mjs";
+
+const CARD = [
+  "SEED CONCEPT",
+  "Silence is the room where a voice is heard.",
+  "",
+  "CARDINAL TRAINING SENTENCE",
+  "Be still and the small voice speaks.",
+  "",
+  "BRIEF MEMORY PHRASES",
+  "- Stillness speaks"
+].join("\n");
+
+const LINES = [
+  { text: "Live in your true identity", startSeconds: 12, section: "Chorus" },
+  { text: "With warm sun on shoulders there", startSeconds: 16 }
+];
+
+const PROMPT = JSON.stringify({
+  prompt: { "94": { inputs: { tags: "warm organic folk, gentle harp", lyrics: "x" } } }
+});
+
+test("the address of a page is the name of the song", () => {
+  assert.equal(songSlug({ filename: "night-silence.mp3", title: "Live in Your True Identity" }),
+    "live-in-your-true-identity-night-silence");
+  assert.equal(songSlug({ filename: "ace-step-love.mp3", title: "  Love's   Turning!  " }),
+    "love-s-turning-ace-step-love");
+  // A song without a name is addressed by its lane and voice, so it still has
+  // a page rather than a page that cannot be found.
+  assert.equal(songSlug({ filename: "night-silence.mp3" }), "night-silence");
+});
+
+test("the style a song was sung in is read from its own file", () => {
+  assert.equal(styleFromPromptTag(PROMPT), "warm organic folk, gentle harp");
+  assert.equal(styleFromPromptTag(""), "");
+  assert.equal(styleFromPromptTag("not json"), "");
+  assert.equal(styleFromPromptTag(JSON.stringify({ prompt: {} })), "");
+});
+
+test("the lesson is read out of the card the song came from", () => {
+  const lesson = lessonFromCard(CARD);
+  assert.equal(lesson.concept, "Silence is the room where a voice is heard.");
+  assert.equal(lesson.sentence, "Be still and the small voice speaks.");
+  assert.deepEqual(lesson.headings, ["SEED CONCEPT", "CARDINAL TRAINING SENTENCE", "BRIEF MEMORY PHRASES"]);
+});
+
+test("a card that is not there leaves the lesson empty, not undefined", () => {
+  const lesson = lessonFromCard("");
+  assert.equal(lesson.concept, "");
+  assert.equal(lesson.sentence, "");
+  assert.deepEqual(lesson.headings, []);
+});
+
+test("two songs of one lane do not share a page", () => {
+  // The day song and the night song of a lane sing the same words and are named
+  // the same, so the name alone is not an address: the voice keeps them apart.
+  const day = songSlug({ filename: "ace-step-acceptance.mp3", title: "Welcome Love and Understanding" });
+  const night = songSlug({ filename: "night-acceptance.mp3", title: "Welcome Love and Understanding" });
+  assert.notEqual(day, night, "a named day song and a named night song have different pages");
+});
+
+test("the title leads with the line a listener remembers", () => {
+  const title = seoTitle({ title: "Live in Your True Identity", lesson: "Be still.", lane: "Silence" });
+  assert.equal(title, "Live in Your True Identity — Be still. | Zvorygin Radio");
+});
+
+test("a song with no lesson is titled by its lane rather than left bare", () => {
+  const title = seoTitle({ title: "A Song", lesson: "", lane: "Silence" });
+  assert.equal(title, "A Song — Silence | Zvorygin Radio");
+});
+
+test("the page carries its own name, its canonical address and its structured data", async () => {
+  const song = await songPageData({
+    track: { filename: "night-silence.mp3", title: "Live in Your True Identity", topic: "silence", durationSeconds: 208 },
+    words: { lines: LINES, source: "lyrics" }
+  });
+  const html = renderSongPage({ song, siteUrl: "https://radio.zvorygin.ca" });
+
+  assert.match(html, /<title>Live in Your True Identity/u);
+  assert.match(html, /rel="canonical" href="https:\/\/radio\.zvorygin\.ca\/song\/live-in-your-true-identity-night-silence"/u);
+  assert.match(html, /application\/ld\+json/u);
+  assert.match(html, /"@type":"MusicRecording"/u);
+  assert.match(html, /"@type":"MusicAlbum"/u);
+});
+
+test("the structured data says what the page says", async () => {
+  const song = await songPageData({
+    track: { filename: "night-silence.mp3", title: "Live in Your True Identity", topic: "silence", durationSeconds: 208 },
+    words: { lines: LINES, source: "lyrics" }
+  });
+  const html = renderSongPage({ song, siteUrl: "https://radio.zvorygin.ca" });
+  const block = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/u.exec(html)[1];
+  const data = JSON.parse(block.replace(/\\u003c/gu, "<"));
+  assert.equal(data.name, "Live in Your True Identity");
+  assert.equal(data.duration, "PT208S");
+  assert.equal(data.lyrics.text, "Live in your true identity\nWith warm sun on shoulders there");
+});
+
+test("the words are on the page, with their place in the song", () => {
+  const html = renderSongPage({ song: { title: "T", lines: LINES, slug: "t" } });
+  assert.match(html, /Live in your true identity/u);
+  assert.match(html, /0:12/u, "the time of the line is shown");
+  assert.match(html, /Chorus/u, "the section is shown");
+});
+
+test("a song with no words still has a page", () => {
+  const html = renderSongPage({ song: { title: "T", lines: [], slug: "t" } });
+  assert.match(html, /not written down yet/u);
+});
+
+test("a song whose words would break the page is escaped", () => {
+  const html = renderSongPage({ song: { title: "</script><script>alert(1)</script>", lines: [{ text: "<b>no</b>" }], slug: "s" } });
+  assert.ok(!html.includes("<script>alert(1)</script>"), "a name cannot inject a script");
+  assert.ok(!html.includes("<b>no</b>"), "a line cannot inject markup");
+  assert.equal(escapeHtml("<a & b>"), "&lt;a &amp; b&gt;");
+});
+
+test("a song with no teaching behind it still gets a page", async () => {
+  const song = await songPageData({
+    track: { filename: "az-samantha.mp3", title: "Samantha", topic: "samantha", durationSeconds: 200 },
+    words: { lines: [], source: "none" }
+  });
+  const html = renderSongPage({ song, siteUrl: "https://radio.zvorygin.ca" });
+  assert.match(html, /Samantha/u);
+  assert.match(html, /@type":"MusicRecording"/u);
+});
