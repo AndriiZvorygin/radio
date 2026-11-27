@@ -29,3 +29,8 @@ day | ace-step | 128 | - | *
 # slow channel is a song that rushes: those renders were moved to the day
 # programme, where their density is the pace the channel already keeps.
 night | night | 75 | plain Mennonite hymn, natural male lead, soft female response, slow acoustic hymn, call and response, clear dry vocals, 75 bpm | god-remembers, silence, prayer, grace, meditation
+
+# The Christian programme: the same teaching lanes, sung as Christian songs.
+# Every song names Jesus, Christ or God, or carries a scripture reference, and
+# its parting line is Christ's love. That is checked, not merely asked for.
+christian | christian | 75 | plain worship hymn, warm male lead with soft congregation response, slow acoustic worship, piano and strings, clear devotional vocals, reverent and tender, spacious reverb | jesus, christ, faith, bible, salvation, resurrection, gospel, christian | christian

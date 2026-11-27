@@ -1,0 +1,19 @@
+# The Christian lanes of the station.
+#
+# A lane here is sung as a Christian song: every song names Jesus, Christ or
+# God, or carries a scripture reference, and the parting line is his love. That
+# is enforced, not merely asked for: `hymn christian faith` in
+# module/hymn_manuscript_christian.pya checks the chorus hook, and the hook is
+# the line a listener hears three times.
+#
+# The lanes are chosen from the corpus's own vocabulary. Each one is supported
+# by at least ten separate sessions, so no lane runs dry. `jesus`, `christ`,
+# `bible` and `faith` are the strong ones; the rest are the edges.
+jesus
+christ
+faith
+bible
+salvation
+resurrection
+gospel
+christian

@@ -35,7 +35,7 @@ export function parseChannels(text) {
   for (const raw of String(text ?? "").split(/\r?\n/u)) {
     const line = raw.trim();
     if (!line || line.startsWith("#")) continue;
-    const [name, engine, bpm, style, lanes] = line.split("|").map((part) => String(part ?? "").trim());
+    const [name, engine, bpm, style, lanes, kind] = line.split("|").map((part) => String(part ?? "").trim());
     if (!name || !engine) continue;
     channels.push({
       name,
@@ -43,7 +43,12 @@ export function parseChannels(text) {
       bpm: Number(bpm) > 0 ? Number(bpm) : 0,
       style: !style || style === "-" ? "" : style,
       lanes: lanes && lanes !== "*" ? lanes.split(",").map((lane) => lane.trim()).filter(Boolean) : [],
-      everyLane: lanes === "*"
+      everyLane: lanes === "*",
+      // What kind of song the channel sings. A channel of the Christian
+      // programme sings every lane as a Christian song: the words name Jesus or
+      // carry scripture, and the parting line is his love. A channel without a
+      // kind is the house's ordinary programme.
+      kind: String(kind ?? "").trim().toLowerCase() || "song"
     });
   }
   return channels;

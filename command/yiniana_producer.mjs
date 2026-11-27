@@ -90,7 +90,10 @@ export function buildWorkList({ channels = [], topics = [], published = [] } = {
         channel: channel.name,
         bpm: Number(channel.bpm ?? 0),
         style: String(channel.style ?? ""),
-        own: Boolean(channel.own)
+        own: Boolean(channel.own),
+        // What kind of song this channel sings, so the words are written to
+        // that standard: a Christian lane names Jesus or carries scripture.
+        kind: String(channel.kind ?? "song")
       });
     }
   }
@@ -456,11 +459,15 @@ async function renderSeed({
  */
 export const SHEET_EXAMPLES = {
   hymn: "world/house/radio/examples/yiniana-radio-hymn.pya",
-  chain: "world/house/radio/examples/yiniana-radio-lyrics.pya"
+  chain: "world/house/radio/examples/yiniana-radio-lyrics.pya",
+  // A lane of the Christian programme: every song names Jesus or carries a
+  // scripture reference, and the parting line is his love.
+  christian: "world/house/radio/examples/yiniana-radio-hymn-christian.pya"
 };
 
-export async function chooseSheetExample({ teachingPath, cardDepth = DEFAULT_CARD_DEPTH }) {
+export async function chooseSheetExample({ teachingPath, cardDepth = DEFAULT_CARD_DEPTH, christian = false } = {}) {
   const card = await readCardIfItMatches(teachingPath, cardDepth);
+  if (card && christian) return SHEET_EXAMPLES.christian;
   return card ? SHEET_EXAMPLES.hymn : SHEET_EXAMPLES.chain;
 }
 
@@ -473,7 +480,7 @@ export async function chooseSheetExample({ teachingPath, cardDepth = DEFAULT_CAR
  * of its own, so it is timed by its own hearing and not by the hearing of the
  * lane it was made for.
  */
-async function ensureSheet({ repoRoot, topic, radioDirectory, engine = "", own = false, cardDepth = DEFAULT_CARD_DEPTH, rebuild = false, log }) {
+async function ensureSheet({ repoRoot, topic, radioDirectory, engine = "", own = false, cardDepth = DEFAULT_CARD_DEPTH, kind = "song", rebuild = false, log }) {
   const lyricsDirectory = path.join(radioDirectory, "lyrics");
   const words = wordPathsFor({ lyricsDirectory, engine, topic, own });
   // A rebuild researches the teaching again and writes new words. A sheet that
@@ -504,7 +511,7 @@ async function ensureSheet({ repoRoot, topic, radioDirectory, engine = "", own =
     }
   }
   const teachingPath = path.join(lyricsDirectory, `teaching-${topic}.txt`);
-  const example = await chooseSheetExample({ teachingPath, cardDepth });
+  const example = await chooseSheetExample({ teachingPath, cardDepth, christian: String(kind ?? "").toLowerCase() === "christian" });
   // The song step writes the sheet from a card. A rebuild must not reuse the
   // card: it read a different subset of the corpus, and the card has to
   // describe that reading.
@@ -643,6 +650,7 @@ export async function produce({
           engine: item.engine,
           own: item.own,
           cardDepth,
+          kind: item.kind,
           rebuild: Boolean(item.rebuild),
           log
         });

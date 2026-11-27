@@ -43,7 +43,10 @@ test("a channel is a name, a voice, a pace, a style and its lanes", () => {
     bpm: 128,
     style: "",
     lanes: [],
-    everyLane: true
+    everyLane: true,
+    // A channel that does not say what kind of song it sings sings the house's
+    // ordinary programme.
+    kind: "song"
   });
   assert.deepEqual(channels[1].lanes, ["peace", "stillness"]);
   assert.equal(channels[1].everyLane, false);
@@ -134,4 +137,15 @@ test("the channels of a file that is not there are the ones the caller holds", a
   assert.deepEqual(await readChannels(""), []);
 
   await fs.rm(root, { recursive: true, force: true });
+});
+
+test("a channel says what kind of song it sings", () => {
+  const channels = parseChannels([
+    "day | ace-step | 128 | - | *",
+    "christian | christian | 75 | plain worship hymn | jesus, christ | christian"
+  ].join("\n"));
+
+  assert.equal(channels[0].kind, "song", "the house's ordinary programme");
+  assert.equal(channels[1].kind, "christian", "a channel of the Christian programme");
+  assert.deepEqual(channels[1].lanes, ["jesus", "christ"]);
 });
