@@ -19,16 +19,11 @@ import { countSheetWords, lyricCapacity, sheetFits, songLength } from "../progra
 import { shortenSheet } from "../program/library/shape.mjs";
 import { combineStyle, splitKey, styleRequest } from "../program/library/style.mjs";
 import {
-  SAME_SONG_OVERLAP,
   catalogueLyrics,
   catalogueTitles,
   findReusedLyrics,
   findTakenTitle,
-  lyricsFingerprint,
-  lyricsOverlap,
-  qualifiedTitle,
-  titleFingerprint,
-  unqualifiedTitle
+  lyricsFingerprint
 } from "../program/library/lyrics_identity.mjs";
 import { baseStyleFor } from "../program/library/workflow_style.mjs";
 import { parseLanes } from "../program/library/rotation.mjs";
@@ -360,12 +355,6 @@ export async function ensureSongName({
   sheetPath,
   engine = "",
   own = false,
-  // The channel that sings this song, and the channels of the station. The same
-  // words sung in another voice are the same song, so the song keeps its title
-  // and this voice names itself beside it: "Peace (night)".
-  channel = "",
-  channelNames = [],
-  defaultChannel = "",
   name = nameSong,
   // A rebuild sang new words, so the name the last reading earned is the name
   // of a song that no longer exists. It is named again from its own words.
@@ -380,10 +369,15 @@ export async function ensureSongName({
     exists = false;
   }
   if (rebuild) exists = false;
-  // A title belongs to the song's words. The same words sung again — another
-  // voice, a slower pace — are the same song and keep the name. Different words
-  // are a different song, and a different song may not take a name another song
-  // already has: two songs under one title tell a listener they are one song.
+  // A title belongs to the song's words. Different words are a different song,
+  // and a different song may not take a name another song already has: two
+  // songs under one title tell a listener they are one song.
+  //
+  // The same words are the same song and keep the same name; a voice that sings
+  // words already on the air is qualified by `yiniana_retitle_catalogue.mjs`
+  // rather than here, because the producer no longer makes those songs: each
+  // song gathers its own words, and the duplicate guard refuses a sheet the
+  // catalogue already sings.
   let attempts = 0;
   while (!exists && attempts < 3) {
     attempts += 1;
@@ -408,27 +402,7 @@ export async function ensureSongName({
     }
     log(`the name "${asked}" is already taken by ${taken.folder}/${taken.filename}, which sings different words; naming the song again`);
   }
-  const settled = await readSongName({ namePath });
-  if (!settled || !channel) return settled;
-  // This voice names itself when the title is one the station already knows in
-  // another voice. The default channel is the station itself and stays bare.
-  const directory = path.join(radioDirectory, "audio");
-  const titles = await catalogueTitles({ catalogueDirectory: directory });
-  const songs = await catalogueLyrics({ catalogueDirectory: directory });
-  const mine = await fs.readFile(sheetPath, "utf8").catch(() => "");
-  const shared = titles.some((entry) => {
-    if (entry.folder === channel) return false;
-    if (titleFingerprint(unqualifiedTitle(entry.title)) !== titleFingerprint(settled)) return false;
-    const theirs = songs.find((song) => song.folder === entry.folder && song.filename === entry.filename)?.lyrics ?? "";
-    return theirs && mine && lyricsOverlap(mine, theirs) >= SAME_SONG_OVERLAP;
-  });
-  const wanted = qualifiedTitle({ title: settled, folder: channel, channelNames, defaultChannel });
-  if (shared && wanted && wanted !== settled) {
-    await fs.writeFile(namePath, `${wanted}\n`, "utf8");
-    log(`the song of ${topic} says its voice: "${wanted}"`);
-    return wanted;
-  }
-  return settled;
+  return readSongName({ namePath });
 }
 
 /**
@@ -835,9 +809,6 @@ export async function produce({
         sheetPath,
         engine: item.engine,
         own: item.own,
-        channel: item.channel,
-        channelNames: chosen.map((entry) => entry.name),
-        defaultChannel: chosen[0]?.name ?? "",
         name,
         rebuild: Boolean(item.rebuild),
         log
