@@ -119,6 +119,44 @@ export function namesASinger(tag) {
   return true;
 }
 
+// The keys the renderer accepts. "auto" is not one of them on the turbo
+// encoder, so a key has to be named outright; the model is asked for one and
+// this is the only set a named key may come from.
+export const KEY_NAMES = (() => {
+  const out = [];
+  for (const root of ["C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G#", "Ab", "A", "A#", "Bb", "B"]) {
+    out.push(`${root} major`, `${root} minor`);
+  }
+  return out;
+})();
+
+const KEY_PATTERN = /\b([A-G](?:#|b)?)\s*(major|minor)\b/iu;
+
+/**
+ * The key a caption names, and the caption without it.
+ *
+ * The key is not a style tag: it is the encoder's own field, and leaving it in
+ * the caption asks the model for a key twice. It is lifted out here so the
+ * render can be given the field and the caption can keep only sound.
+ */
+export function splitKey(caption) {
+  const text = String(caption ?? "");
+  const match = KEY_PATTERN.exec(text);
+  if (!match) return { key: "", caption: text.trim() };
+  const wanted = `${match[1][0].toUpperCase()}${match[1].slice(1)} ${match[2].toLowerCase()}`;
+  const key = KEY_NAMES.includes(wanted) ? wanted : "";
+  if (!key) return { key: "", caption: text.trim() };
+  // Drop the key from the caption, and tidy the comma it leaves behind.
+  const without = text
+    .replace(match[0], "")
+    .replace(/\s*,\s*,/gu, ", ")
+    .replace(/^\s*,\s*/u, "")
+    .replace(/\s*,\s*$/u, "")
+    .replace(/\s{2,}/gu, " ")
+    .trim();
+  return { key, caption: without };
+}
+
 /**
  * The caption a song is rendered in: the channel's own voice, then the tags
  * this song adds inside it.

@@ -24,6 +24,10 @@ import {
   SHEET_EXAMPLES
 } from "../command/yiniana_producer.mjs";
 import { channelProgrammes, parseChannels } from "../program/library/channels.mjs";
+import { lyricsFromBuffer } from "../program/library/lyrics_identity.mjs";
+
+// A rendered song of the house, whose tag carries the words it sang.
+const REAL_SONG = "/home/htaf/pyac/pyash/radio/audio/christian/christian-balance.mp3";
 import { readId3Tags } from "../program/library/id3.mjs";
 
 const CHANNELS_TEXT = [
@@ -41,13 +45,21 @@ function syntheticMp3({ frames = 6 } = {}) {
   return Buffer.concat(Array.from({ length: frames }, () => frame));
 }
 
-async function makeStation(root, { lanes = ["dignity", "peace"], published = [] } = {}) {
+async function makeStation(root, { lanes = ["dignity", "peace"], published = [], voices = [] } = {}) {
   const radio = path.join(root, "radio");
   await fs.mkdir(path.join(radio, "audio"), { recursive: true });
   await fs.mkdir(path.join(radio, "lyrics"), { recursive: true });
   await fs.writeFile(path.join(radio, "topics.txt"), `${lanes.join("\n")}\n`);
   for (const topic of lanes) {
     await fs.writeFile(path.join(radio, "lyrics", `song-${topic}.txt`), "[Verse]\nWe carry the light inside the room\n");
+  }
+  // A channel with a voice of its own writes its own words: it does not reuse
+  // the day lane's sheet. A sheet already written in that voice is seeded here,
+  // which is what the producer finds when a lane has been sung in it.
+  for (const [voice, words] of voices) {
+    for (const topic of lanes) {
+      await fs.writeFile(path.join(radio, "lyrics", `song-${voice}-${topic}.txt`), words);
+    }
   }
   for (const name of published) {
     // A published song lives in its channel's folder, because the folder is
@@ -178,7 +190,13 @@ test("the producer makes the song the catalogue is missing and publishes it", as
 
 test("the producer fills the channel it is asked for", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "yiniana-producer-"));
-  const radio = await makeStation(root, { lanes: ["dignity", "peace"], published: ["ace-step-dignity.mp3"] });
+  const radio = await makeStation(root, {
+    lanes: ["dignity", "peace"],
+    published: ["ace-step-dignity.mp3"],
+    // The night voice writes its own words for the lane; it does not reuse the
+    // day song's.
+    voices: [["night", "[Verse]\nThe night keeps its own counsel and its own song\n"]]
+  });
   const published = [];
 
   const summary = await produce({
@@ -230,6 +248,9 @@ test("the producer gives a slow channel the time its words need", async () => {
       lines.push(verse);
     }
     await fs.writeFile(path.join(radio, "lyrics", "song-peace.txt"), `${lines.join("\n")}\n`);
+    // The night voice writes its own words for the lane; it does not reuse the
+    // day song's words.
+    await fs.writeFile(path.join(radio, "lyrics", "song-night-peace.txt"), `${lines.join("\n")}\n`);
     const asked = [];
     await produce({
       repoRoot: root,
@@ -266,11 +287,16 @@ test("the producer gives a slow channel the time its words need", async () => {
   assert.ok(lengths.night <= 300, "the night song stays inside the house's ceiling");
 });
 
-test("a channel with a voice of its own takes the words of the lane with it", async () => {
+test("a channel with a voice of its own sings words of its own", async () => {
+  // Each song gathers its own source, learns its own card and writes its own
+  // words. The night voice must not inherit the day song's words: the sheet it
+  // writes is named for its own voice and is a different song.
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "yiniana-producer-"));
   const radio = await makeStation(root, { lanes: ["peace"], published: [] });
   const lyrics = path.join(radio, "lyrics");
   await fs.writeFile(path.join(lyrics, "song-peace.txt"), "[Verse]\nThe quiet of the lane\n");
+  // The night voice's own words, which its own research produced.
+  await fs.writeFile(path.join(lyrics, "song-night-peace.txt"), "[Verse]\nThe night keeps its own counsel\n");
   const heard = path.join(root, "peace.srt");
   await fs.writeFile(heard, "1\n00:00:04,000 --> 00:00:09,000\nThe quiet of the lane\n");
   const published = [];
@@ -309,9 +335,66 @@ test("a channel with a voice of its own takes the words of the lane with it", as
 
   assert.deepEqual(published, ["night-peace.mp3"]);
   const own = await fs.readFile(path.join(lyrics, "song-night-peace.txt"), "utf8");
-  assert.match(own, /The quiet of the lane/u, "the song carries the words of its lane");
+  assert.match(own, /The night keeps its own counsel/u, "the song sings its own words");
+  assert.doesNotMatch(own, /The quiet of the lane/u, "it does not reuse the day song's words");
   const transcript = path.join(lyrics, "song-night-peace.srt");
   assert.ok(await fs.readFile(transcript, "utf8"), "the song is timed by its own hearing");
+});
+
+test("a sheet that repeats a published song is refused, not rendered", async () => {
+  // Reusing lyrics is illegal: a song is its words, and the render is the
+  // expensive part. A lane whose words are already sung by another song is
+  // rejected before the GPU is touched.
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "yiniana-producer-"));
+  const radio = await makeStation(root, { lanes: ["peace"], published: [] });
+  // The day song already sings these words, and the night lane writes them
+  // again word for word.
+  const day = path.join(radio, "audio", "day");
+  await fs.mkdir(day, { recursive: true });
+  // A real rendered song carries the prompt graph in a user-defined text frame
+  // written by the renderer, not by this test, so one is used: the words it
+  // sang are read back out of that frame.
+  await fs.copyFile(REAL_SONG, path.join(day, "ace-step-peace.mp3"));
+  const sungWords = lyricsFromBuffer(await fs.readFile(path.join(day, "ace-step-peace.mp3")));
+
+  const renders = [];
+  const logs = [];
+  const summary = await produce({
+    repoRoot: root,
+    lanesFile: "radio/topics.txt",
+    channels: channelsOf(),
+    channel: "night",
+    engines: ["night"],
+    workflows: { night: "audio_ace_step_1_5_xl_turbo" },
+    durations: { night: 175 },
+    catalogueDirectory: "radio/audio",
+    radioDirectory: radio,
+    seeds: 1,
+    songsPerRun: 1,
+    minRecovery: 10,
+    // The chain itself is not what this quiz tests; the guard is. The night
+    // lane produces the same words the day song already sings.
+    sheet: async () => {
+      const sheetPath = path.join(radio, "lyrics", "song-night-peace.txt");
+      await fs.writeFile(sheetPath, sungWords, "utf8");
+      return sheetPath;
+    },
+    render: async ({ outputPath }) => {
+      renders.push(outputPath);
+      await fs.writeFile(outputPath, syntheticMp3());
+      return outputPath;
+    },
+    score: async () => ({ percent: 40, hits: 40, total: 100, transcript: "words" }),
+    measure: async () => 75,
+    name: writeName,
+    publish: async ({ sourcePath, catalogueDirectory, filename }) => publishSong({ sourcePath, catalogueDirectory, filename }),
+    log: (line) => logs.push(line)
+  });
+
+  assert.deepEqual(renders, [], "the render was never spent");
+  assert.equal(summary.songs[0].status, "rejected", logs.join(" | "));
+  assert.match(summary.songs[0].note, /already sung by/u);
+  await fs.rm(root, { recursive: true, force: true });
 });
 
 test("the words the house heard are kept with the song", async () => {
@@ -596,7 +679,11 @@ test("a channel that names its style is not overruled by the workflow", async ()
   // The day channel plays every lane, so its peace song is already made: the
   // only song left to write is the night one, which is the one this quiz is
   // about.
-  const radio = await makeStation(root, { lanes: ["peace"], published: ["ace-step-peace.mp3"] });
+  const radio = await makeStation(root, {
+    lanes: ["peace"],
+    published: ["ace-step-peace.mp3"],
+    voices: [["night", "[Verse]\nThe night keeps its own counsel\n"]]
+  });
   await fs.mkdir(path.join(root, "music", "comfyui"), { recursive: true });
   await fs.writeFile(
     path.join(root, "music", "comfyui", "audio_ace_step_1_5_xl_turbo.json"),

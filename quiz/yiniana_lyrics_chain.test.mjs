@@ -485,3 +485,23 @@ test("one song's teaching is read from a source a song can afford", () => {
   assert.ok(DEFAULT_MAX_SOURCE_BYTES <= 32 * 1024, "the default source is small enough for one song");
   assert.ok(DEFAULT_MAX_SOURCE_BYTES >= 8 * 1024, "and still enough to ground a teaching");
 });
+
+test("each voice's song of a lane keeps its own source, card and words", () => {
+  // Each song gathers its own source, learns its own card and writes its own
+  // words. A channel's scope names whose reading it is, so the night song of
+  // "peace" cannot reuse the day song's research, its card or its words.
+  assert.equal(buildSourcePath("/r", "peace"), "/r/lyrics/source-peace.txt");
+  assert.equal(buildTeachingPath("/r", "peace"), "/r/lyrics/teaching-peace.txt");
+  assert.equal(buildSongPath("/r", "peace"), "/r/lyrics/song-peace.txt");
+
+  assert.equal(buildSourcePath("/r", "peace", "night"), "/r/lyrics/source-night-peace.txt");
+  assert.equal(buildTeachingPath("/r", "peace", "night"), "/r/lyrics/teaching-night-peace.txt");
+  assert.equal(buildSongPath("/r", "peace", "night"), "/r/lyrics/song-night-peace.txt");
+
+  assert.equal(buildTeachingPath("/r", "peace", "christian"), "/r/lyrics/teaching-christian-peace.txt");
+});
+
+test("a scope must be a slug, so it cannot leave the lyrics folder", () => {
+  assert.throws(() => buildTeachingPath("/r", "peace", "../secrets"), /scope must be a slug/u);
+  assert.throws(() => buildSongPath("/r", "peace", "a/b"), /scope must be a slug/u);
+});

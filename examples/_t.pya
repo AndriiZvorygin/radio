@@ -1,0 +1,2 @@
+exists su name cmd ob text "node command/mind_ollama_runner.mjs" be text ya
+ob text of cmd fromtext text "{\"mode\":\"generate\",\"model\":\"qwen3.5:9b\",\"prompt\":\"Say ok\",\"host\":\"http://127.0.0.1:11434\"}" be command do

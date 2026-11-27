@@ -499,9 +499,9 @@ export async function chooseSheetExample({ teachingPath, cardDepth = DEFAULT_CAR
 async function ensureSheet({ repoRoot, topic, radioDirectory, engine = "", own = false, cardDepth = DEFAULT_CARD_DEPTH, kind = "song", rebuild = false, log }) {
   const lyricsDirectory = path.join(radioDirectory, "lyrics");
   const words = wordPathsFor({ lyricsDirectory, engine, topic, own });
-  // A rebuild researches the teaching again and writes new words. A sheet that
-  // is already there describes what the last reading found, so it is not the
-  // sheet a rebuild wants.
+  // A song that is already written is kept. A rebuild researches the teaching
+  // again and writes new words: the sheet on disk describes what the last
+  // reading found, so it is not the sheet a rebuild wants.
   if (!rebuild) {
     try {
       await fs.access(words.sheetPath);
@@ -510,78 +510,44 @@ async function ensureSheet({ repoRoot, topic, radioDirectory, engine = "", own =
       // no sheet yet
     }
   }
-  // A channel with its own voice keeps a sheet of its own, taken from the
-  // lane's. On a rebuild that sheet does not exist yet — the words are about to
-  // be written again — so taking it first would put the OLD words back and skip
-  // the research entirely. The rebuild writes the lane's words and takes them
-  // into the voice at the end, with every other sheet.
-  //
-  // The Christian programme is not a voice of the same words: its songs must
-  // say whose song they are, so its words are written fresh rather than copied
-  // from the day song of the lane.
-  if (own && !rebuild && String(kind ?? "").toLowerCase() !== "christian") {
-    const lanePath = wordPathsFor({ lyricsDirectory, topic }).sheetPath;
-    try {
-      await fs.access(lanePath);
-      await keepFile({ from: lanePath, to: words.sheetPath });
-      log(`took the words of ${topic} into the voice of ${engine}`);
-      return words.sheetPath;
-    } catch {
-      // the lane has no words yet
-    }
-  }
-  const teachingPath = path.join(lyricsDirectory, `teaching-${topic}.txt`);
+  // Each song gathers its own source, learns its own card and writes its own
+  // words. Nothing is copied from another voice: the day song of "peace" and
+  // the night song of "peace" are two songs, and the night one must not inherit
+  // the day one's research or its words. The scope is the voice, so every
+  // artifact the chain writes is named for the song that asked for it.
+  const scope = own ? String(engine ?? "").trim() : "";
+  const teachingPath = scope
+    ? path.join(lyricsDirectory, `teaching-${scope}-${topic}.txt`)
+    : path.join(lyricsDirectory, `teaching-${topic}.txt`);
   const isChristian = String(kind ?? "").toLowerCase() === "christian";
   const example = await chooseSheetExample({ teachingPath, cardDepth, christian: isChristian });
-  // The song step writes the sheet from a card. A rebuild must not reuse the
-  // card: it read a different subset of the corpus, and the card has to
-  // describe that reading.
-  if (rebuild) {
-    log(`reading the teaching of ${topic} again, from a fresh draw of the corpus`);
-    await run(process.execPath, [
-      housePath("command", "yiniana_lyrics_chain.mjs"),
-      topic,
-      radioDirectory,
-      "--fresh"
-    ], { cwd: repoRoot, label: "lyrics chain" });
-  } else {
-    log(`writing the lyrics for ${topic} from the card it already has`);
-  }
-  // The song step runs either way: it is what writes the sheet the render
-  // sings, and the card is already on disk by the time it runs.
-  //
-  // The sheet is named for the song's own voice, never for the lane alone. A
-  // Christian song and the day song of the same lane are two different songs
-  // with two different sets of words, so they cannot share one file: the
-  // Christian step is told the exact stem to write (`song-christian-<topic>`),
-  // and the day song of that lane is left untouched.
+  // The card is the slow part, and a card the song already has is kept: it is
+  // the same reading of the same lane in the same voice. A rebuild asks for a
+  // fresh draw, because the words should come from a different reading.
+  log(rebuild
+    ? `reading the teaching of ${topic} again, from a fresh draw of the corpus`
+    : `writing the lyrics for ${topic} from the card it has`);
+  await run(process.execPath, [
+    housePath("command", "yiniana_lyrics_chain.mjs"),
+    topic,
+    radioDirectory,
+    ...(scope ? ["--scope", scope] : []),
+    ...(rebuild ? ["--fresh"] : [])
+  ], { cwd: repoRoot, label: "lyrics chain" });
+  // The song step writes the sheet the render sings, out of the card this
+  // song's own research produced. It is told the exact stem to write, because
+  // a song's sheet is named for its own voice and must never land on another
+  // voice's file.
   const sheetStem = path.basename(words.sheetPath, ".txt");
-  const sheetArgs = ["ob", "text", topic, "to", "name", "topic", "ya", "ob", "text", radioDirectory, "to", "name", "radio_dir"];
-  if (isChristian) {
-    sheetArgs.push("ya", "ob", "text", sheetStem, "to", "name", "song_name");
-  }
+  const teachingStem = path.basename(teachingPath, ".txt");
   await run(process.execPath, [
     path.join(PYASH_ROOT, "command", "run_pya_program.mjs"),
     example,
-    ...sheetArgs
+    "ob", "text", topic, "to", "name", "topic", "ya",
+    "ob", "text", radioDirectory, "to", "name", "radio_dir", "ya",
+    "ob", "text", teachingStem, "to", "name", "teaching_name", "ya",
+    "ob", "text", sheetStem, "to", "name", "song_name"
   ], { cwd: repoRoot, label: "song sheet" });
-  // The song step writes the lane's sheet. A channel with a voice of its own
-  // sings its own copy, so the words are taken into that voice now — unless
-  // the step was told to write that voice's sheet itself, which the Christian
-  // step is.
-  if (own) {
-    let written = true;
-    try {
-      await fs.access(words.sheetPath);
-    } catch {
-      written = false;
-    }
-    if (!written) {
-      const lanePath = wordPathsFor({ lyricsDirectory, topic }).sheetPath;
-      await keepFile({ from: lanePath, to: words.sheetPath });
-      log(`took the new words of ${topic} into the voice of ${engine}`);
-    }
-  }
   await fs.access(words.sheetPath);
   return words.sheetPath;
 }

@@ -30,7 +30,13 @@ import { loadDefaultConfig } from "../../../../command/run_pya_helpers.mjs";
 export const DEFAULT_CORPUS_DIR = "/home/htaf/channelingtxt";
 export const DEFAULT_MAX_FILES = 40;
 export const DEFAULT_CONTEXT_LINES = 2;
-export const DEFAULT_MAX_SOURCE_BYTES = 96 * 1024;
+// How much corpus one song's teaching is read from.
+//
+// The learn pass reads the source in 8 KB chunks with 1.8 KB of overlap, so the
+// size of the source IS the cost of the pass: 96 KB was 17 chunks and took the
+// better part of an hour, which is not what a song needs. A song is 250 words;
+// 24 KB is about three chunks and reads the teaching as well as a full pass did.
+export const DEFAULT_MAX_SOURCE_BYTES = 24 * 1024;
 export const DEFAULT_MAX_FILE_BYTES = 256 * 1024;
 // How long the learn pass may take. The pass is a 9B mind reading a hundred
 // kilobytes of corpus and answering in card sections, and a hard topic can take
@@ -51,16 +57,35 @@ export function slugifyTopic(topic) {
   return text;
 }
 
-export function buildSourcePath(radioDir, topic) {
-  return path.join(radioDir, "lyrics", `source-${slugifyTopic(topic)}.txt`);
+export function buildSourcePath(radioDir, topic, scope = "") {
+  return path.join(radioDir, "lyrics", `${prefixed("source", topic, scope)}.txt`);
 }
 
-export function buildTeachingPath(radioDir, topic) {
-  return path.join(radioDir, "lyrics", `teaching-${slugifyTopic(topic)}.txt`);
+export function buildTeachingPath(radioDir, topic, scope = "") {
+  return path.join(radioDir, "lyrics", `${prefixed("teaching", topic, scope)}.txt`);
 }
 
-export function buildSongPath(radioDir, topic) {
-  return path.join(radioDir, "lyrics", `song-${slugifyTopic(topic)}.txt`);
+export function buildSongPath(radioDir, topic, scope = "") {
+  return path.join(radioDir, "lyrics", `${prefixed("song", topic, scope)}.txt`);
+}
+
+/**
+ * A chain artifact's name.
+ *
+ * A lane's change is the whole voice on it: the day song of "peace" and the
+ * night song of "peace" are two songs, and neither may reuse the other's
+ * research, its learn card or its words. The scope names whose reading it is,
+ * so `song-night-peace.txt` is the night voice's own song of the peace lane and
+ * cannot be confused with the day one.
+ */
+function prefixed(kind, topic, scope = "") {
+  const name = slugifyTopic(topic);
+  const voice = String(scope ?? "").trim().toLowerCase();
+  if (!voice) return `${kind}-${name}`;
+  if (!/^[a-z0-9-]+$/u.test(voice)) {
+    throw new Error(`yiniana lyrics chain: scope must be a slug, got "${scope}"`);
+  }
+  return `${kind}-${voice}-${name}`;
 }
 
 // ------------------------------------------------------------------ excerpts
@@ -170,7 +195,9 @@ export async function collectTopicExcerpts({
   // time. Every file that speaks of it is still a candidate: the draw decides
   // which, not the alphabet.
   for (const entry of shuffle(speaking, random)) {
-    if (usedFiles.length >= maxFiles || bytes >= maxSourceBytes) break;
+    // The room left, not the total so far: checking the total before adding a
+    // file lets the last one overshoot the cap by its own size.
+    if (usedFiles.length >= maxFiles) break;
     const { relative, lines, hits } = entry;
     const blocks = [];
     for (const hit of hits) {
@@ -191,8 +218,10 @@ export async function collectTopicExcerpts({
         .join("\n"))
       .join("\n");
     const section = `${body}\n`;
+    const size = Buffer.byteLength(section, "utf8");
+    if (bytes + size > maxSourceBytes) break;
     sections.push(section);
-    bytes += Buffer.byteLength(section, "utf8");
+    bytes += size;
     usedFiles.push(relative);
   }
 
@@ -304,10 +333,14 @@ export async function runLyricsChain({
   // A rebuild researches the topic again and learns it again. The card on disk
   // describes what the last research found, so a rebuild does not keep it.
   fresh = false,
+  // Whose reading this is. Each song gathers its own source, learns its own
+  // card and writes its own words; a channel is the scope that keeps those
+  // apart, so the night voice's peace song cannot reuse the day voice's.
+  scope = "",
   random = Math.random
 } = {}) {
-  const sourcePath = buildSourcePath(radioDir, topic);
-  const teachingPath = buildTeachingPath(radioDir, topic);
+  const sourcePath = buildSourcePath(radioDir, topic, scope);
+  const teachingPath = buildTeachingPath(radioDir, topic, scope);
 
   const excerpts = await collectTopicExcerpts({ corpusDir, topic, random });
   if (!excerpts.text.trim()) {
@@ -323,6 +356,7 @@ export async function runLyricsChain({
   if (kept) {
     return {
       topic,
+      scope,
       sourcePath,
       teachingPath,
       files: excerpts.files,
@@ -342,6 +376,7 @@ export async function runLyricsChain({
 
   return {
     topic,
+    scope,
     sourcePath,
     teachingPath,
     files: excerpts.files,
@@ -376,9 +411,18 @@ function parseArgs(argv) {
   }
   // --fresh researches the topic again and learns it again, which is what a
   // rebuild wants: the words should come from a different reading this time.
-  const fresh = args.includes("--fresh");
-  const rest = args.filter((arg) => arg !== "--fresh");
-  return { mode: "chain", topic: rest[0] ?? "", radioDir: rest[1] ?? "", fresh };
+  // --scope names whose reading it is, so each channel's song of a lane gets
+  // its own source, its own card and its own words.
+  let fresh = false;
+  let scope = "";
+  const rest = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === "--fresh") { fresh = true; continue; }
+    if (arg === "--scope") { scope = String(args[index + 1] ?? "").trim(); index += 1; continue; }
+    rest.push(arg);
+  }
+  return { mode: "chain", topic: rest[0] ?? "", radioDir: rest[1] ?? "", fresh, scope };
 }
 
 async function main() {
@@ -406,7 +450,7 @@ async function main() {
   const corpusDir = process.env.RADIO_CORPUS_DIR || DEFAULT_CORPUS_DIR;
   await loadDefaultConfig({ cwd: process.cwd(), interpretFn: interpret });
   const cardDepth = resolveConfigText("radio card depth") || DEFAULT_CARD_DEPTH;
-  const result = await runLyricsChain({ topic: args.topic, radioDir, corpusDir, cardDepth, fresh: args.fresh });
+  const result = await runLyricsChain({ topic: args.topic, radioDir, corpusDir, cardDepth, fresh: args.fresh, scope: args.scope });
   process.stdout.write(`${result.teachingPath}\n`);
 }
 

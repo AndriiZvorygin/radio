@@ -1,10 +1,10 @@
 from filename "../module/hymn_manuscript_christian.pya" to name hymn manuscript be import do
 
-ob ve text text topic text text radio_dir text text song_name be input ya
+ob ve text text topic text text radio_dir text text teaching_name text text song_name be input ya
 
 ob name text radio_dir to name text radio teaching path be text do
-ob text "/lyrics/teaching-" to name radio teaching path be plus do
-ob name text topic to name radio teaching path be plus do
+ob text "/lyrics/" to name radio teaching path be plus do
+ob name text teaching_name to name radio teaching path be plus do
 ob text ".txt" to name radio teaching path be plus do
 su name radio teaching filename ob name text radio teaching path to name filename radio teaching filename be filename do
 
