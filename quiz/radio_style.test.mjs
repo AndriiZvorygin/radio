@@ -12,6 +12,7 @@ import {
   MAX_STYLE_CHARS,
   clampStyle,
   combineStyle,
+  namesASinger,
   readStyle,
   styleFromAnswer,
   styleRequest
@@ -142,4 +143,25 @@ test("the day channel's base style fits the caption ceiling whole", async () => 
   assert.ok(day.style.length > 0, "the day channel carries a style of its own");
   assert.ok(day.style.length < MAX_STYLE_CHARS, "the day base is not cut");
   assert.equal(combineStyle({ baseStyle: day.style, variation: "" }), day.style);
+});
+
+test("a song may not hand itself to another singer", () => {
+  // The base says who sings. A variation that answers "soft male baritone
+  // harmony" puts a different voice on the song, and the render followed it: a
+  // Christian channel with a female alto came back at 131 Hz.
+  const caption = combineStyle({
+    baseStyle: "contemporary worship hymn, mature adult female vocals, warm alto lead",
+    variation: "felt piano, swelling strings, soft male baritone harmony doubling low, warm alto lead"
+  });
+  assert.equal(caption, "contemporary worship hymn, mature adult female vocals, warm alto lead, felt piano, swelling strings");
+});
+
+test("an instrument that carries a voice word is still an instrument", () => {
+  assert.equal(namesASinger("bass guitar"), false);
+  assert.equal(namesASinger("alto sax"), false);
+  assert.equal(namesASinger("swelling cello drone"), false);
+  assert.equal(namesASinger("quiet choir"), false, "a choir is arrangement, not a lead singer");
+  assert.equal(namesASinger("soft male baritone harmony"), true);
+  assert.equal(namesASinger("female lead vocals"), true);
+  assert.equal(namesASinger("mezzo soprano"), true);
 });

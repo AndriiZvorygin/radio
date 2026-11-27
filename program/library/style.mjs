@@ -100,6 +100,25 @@ export function styleFromAnswer(text) {
   return { style: "", source: "none" };
 }
 
+// A tag that assigns a voice rather than describing a sound. The singer
+// belongs to the channel: the base style decides who sings, and a song that
+// names its own lead replaces the channel's voice for that song, so every song
+// drifts to whoever the mind imagined this time.
+//
+// Only a voice TYPE counts. "male" alone is not a voice, and "choir", "bass
+// guitar" and "harmony" are arrangement, so they stay.
+const VOICE_TYPE = /\b(?:male|female|man|woman|masculine|feminine)\b|\b(?:baritone|tenor|soprano|mezzo|contralto|alto)\b|\b(?:lead|backing|harmony)\s+(?:vocals?|singer|voice)\b/iu;
+
+export function namesASinger(tag) {
+  const text = String(tag ?? "");
+  if (!VOICE_TYPE.test(text)) return false;
+  // A tag is a singer's name when it names a voice type, or when the whole tag
+  // is about who sings. An instrument that happens to carry one of these words
+  // ("bass guitar", "alto sax") is not a singer.
+  if (/\b(?:guitar|sax|saxophone|flute|clarinet|trombone|trumpet|cello|viola|violin|piano|organ|synth|drum|bass line)\b/iu.test(text)) return false;
+  return true;
+}
+
 /**
  * The caption a song is rendered in: the channel's own voice, then the tags
  * this song adds inside it.
@@ -111,6 +130,10 @@ export function styleFromAnswer(text) {
  * its copy dropped rather than being allowed to flatten every song into it, and
  * a channel's voice is in every caption whether or not the mind remembered to
  * say it.
+ *
+ * A tag that names a singer is dropped too. The base says who sings; a song
+ * that answers "soft male baritone harmony" puts a different voice on top of
+ * the channel's alto, and the render follows the louder instruction.
  */
 export function combineStyle({ baseStyle = "", variation = "" } = {}) {
   const tags = [];
@@ -127,12 +150,14 @@ export function combineStyle({ baseStyle = "", variation = "" } = {}) {
   };
   add(baseStyle);
   const baseTags = new Set(String(baseStyle ?? "").split(",").map((tag) => tag.trim().toLowerCase()).filter(Boolean));
-  // The mind's tags are added after the base, except any that only repeat it.
+  // The mind's tags are added after the base, except any that only repeat it
+  // or that would hand the song to a different singer.
   for (const raw of String(variation ?? "").split(",")) {
     const tag = raw.trim();
     if (!tag) continue;
     const key = tag.toLowerCase();
     if (baseTags.has(key) || seen.has(key)) continue;
+    if (namesASinger(tag)) continue;
     seen.add(key);
     tags.push(tag);
   }
