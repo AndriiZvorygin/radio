@@ -18,6 +18,7 @@ import { channelLanes, channelProgrammes, parseChannels, readChannels } from "..
 import { countSheetWords, lyricCapacity, sheetFits, songLength } from "../program/library/length.mjs";
 import { shortenSheet } from "../program/library/shape.mjs";
 import { combineStyle, splitKey, styleRequest } from "../program/library/style.mjs";
+import { catalogueLyrics, findReusedLyrics, lyricsFingerprint } from "../program/library/lyrics_identity.mjs";
 import { baseStyleFor } from "../program/library/workflow_style.mjs";
 import { parseLanes } from "../program/library/rotation.mjs";
 import { channelForLane, pickRebuildLane } from "../program/library/balance.mjs";
@@ -656,6 +657,10 @@ export async function produce({
     return [...new Set(names)];
   };
   let published = await listPublished();
+  // The words every song already sings, read once. A song published during
+  // this pass is added as it lands, so two songs of the same pass cannot share
+  // words either.
+  const sungLyrics = await catalogueLyrics({ catalogueDirectory: catalogue });
   const summary = {
     lanes: lanes.length,
     channels: chosen.length,
@@ -724,6 +729,25 @@ export async function produce({
         continue;
       }
       const written = await fs.readFile(sheetPath, "utf8");
+      // A song is its words. If these words are already in the catalogue then
+      // this is not a new song, it is an old one wearing a new filename — and
+      // the render that would prove it costs minutes of GPU time. The words are
+      // checked here, before anything is sung, and a sheet that repeats the
+      // catalogue is refused rather than rendered. A rebuild is refused the
+      // same way: singing the same words again is not a second reading.
+      const reused = findReusedLyrics({
+        lyrics: written,
+        songs: sungLyrics,
+        ignore: item.filename
+      });
+      if (reused) {
+        record.status = "rejected";
+        record.note = `the words of ${item.topic} are already sung by ${reused.folder}/${reused.filename}`
+          + (reused.reason === "identical" ? "" : ` (${Math.round(reused.overlap * 100)}% of the words)`);
+        log(record.note);
+        summary.songs.push(record);
+        continue;
+      }
       // A sheet is as long as its words take to sing, and a slow channel sings
       // fewer words in the same time. A sheet longer than its channel can hold
       // is not a longer song: it is the same song crammed, because the length
@@ -938,6 +962,15 @@ export async function produce({
       record.published = target;
       if (previous) record.previous = previous;
       log(`published ${item.filename} from seed ${winner.seed}`);
+      // The song is in the catalogue now, so its words are spoken for: a later
+      // lane in this same pass cannot sing them again.
+      sungLyrics.push({
+        filename: item.filename,
+        folder: item.channel,
+        filePath: target,
+        lyrics: written,
+        fingerprint: lyricsFingerprint(written)
+      });
       summary.songs.push(record);
     }
     if (!loop) break;
