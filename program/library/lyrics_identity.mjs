@@ -234,6 +234,50 @@ export async function catalogueTitles({ catalogueDirectory } = {}) {
 }
 
 /**
+ * The title a song shows, qualified by the voice that sings it.
+ *
+ * The same words are one song, and one song keeps one title. But the same words
+ * can be sung in more than one voice — the day programme's electronic reading
+ * and the night programme's hymn are the same song, and a listener choosing
+ * between them needs to know which is which. The qualifier names the voice the
+ * song is sung in, so the title says "this song, in this voice" rather than two
+ * songs wearing one name.
+ *
+ * The day programme is the station itself: it is the reading a listener gets
+ * without asking, so its songs carry no qualifier and the other voices say
+ * theirs. A folder outside the channels — an engine of its own, like `yue2` —
+ * has no voice name to give, so it is left bare too.
+ */
+export function voiceQualifier(folder, channelNames = [], { defaultChannel = "" } = {}) {
+  const name = String(folder ?? "").trim();
+  if (!name) return "";
+  if (name === String(defaultChannel ?? "").trim()) return "";
+  const known = (Array.isArray(channelNames) ? channelNames : []).includes(name);
+  return known ? name : "";
+}
+
+/**
+ * The title with its voice, e.g. "Peace (night)".
+ *
+ * A title already carrying the qualifier is not qualified twice, so running the
+ * retitle again changes nothing.
+ */
+export function qualifiedTitle({ title = "", folder = "", channelNames = [], defaultChannel = "" } = {}) {
+  const base = unqualifiedTitle(title);
+  const voice = voiceQualifier(folder, channelNames, { defaultChannel });
+  if (!base || !voice) return base;
+  return `${base} (${voice})`;
+}
+
+/**
+ * The same title without its voice, for comparing titles that differ only by
+ * the voice that sings them.
+ */
+export function unqualifiedTitle(title) {
+  return String(title ?? "").replace(/\s*\([a-z0-9-]+\)\s*$/iu, "").trim();
+}
+
+/**
  * The song already carrying this title, if it sings DIFFERENT words.
  *
  * A title belongs to a song's words, not to the catalogue as a whole. The same

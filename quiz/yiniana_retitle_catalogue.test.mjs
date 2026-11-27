@@ -6,13 +6,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { clusterByWords, planRetitle } from "../command/yiniana_retitle_catalogue.mjs";
+import { clusterByWords, planQualify, planRetitle } from "../command/yiniana_retitle_catalogue.mjs";
 
 const titleOf = (filename, folder, title, madeAt) => ({
   filename, folder, title, madeAt,
   key: title.toLowerCase().replace(/[^a-z0-9 ]+/gu, " ").replace(/\s+/gu, " ").trim()
 });
 const words = (filename, folder, lyrics) => ({ filename, folder, lyrics });
+const words_of = words;
 
 test("the song the title was written for keeps it; a borrower is renamed", () => {
   const titles = [
@@ -75,4 +76,51 @@ test("a title used once is never touched", () => {
   const titles = [titleOf("solo.mp3", "day", "Its Own Song")];
   const songs = [words("solo.mp3", "day", "[Verse]\nA song nobody else sings\n")];
   assert.deepEqual(planRetitle({ titles, songs }), []);
+});
+
+test("the same words in another voice keep the title and say the voice", () => {
+  // A listener choosing between the day reading and the night reading needs to
+  // know which is which. The title stays, and the voice is the qualifier.
+  const titles = [
+    titleOf("ace-step-peace.mp3", "day", "Pain Becomes a Gift", Date.parse("2026-11-25")),
+    titleOf("night-peace.mp3", "night", "Pain Becomes a Gift", Date.parse("2026-11-25"))
+  ];
+  const words = "[Verse]\nWe sit in quiet stillness as our doubts begin to fade away\n";
+  const songs = [
+    words_of("ace-step-peace.mp3", "day", words),
+    words_of("night-peace.mp3", "night", words)
+  ];
+  const plan = planQualify({ titles, songs, channelNames: ["day", "night"], defaultChannel: "day" });
+  assert.equal(plan.length, 1, "only the voice that is not the default says itself");
+  assert.equal(plan[0].filename, "night-peace.mp3");
+  assert.equal(plan[0].title, "Pain Becomes a Gift (night)");
+});
+
+test("the day programme is the station itself and stays unqualified", () => {
+  const titles = [titleOf("ace-step-peace.mp3", "day", "Pain Becomes a Gift", 1)];
+  const songs = [words_of("ace-step-peace.mp3", "day", "[Verse]\nWe sit in quiet stillness\n")];
+  assert.deepEqual(planQualify({ titles, songs, channelNames: ["day", "night"] }), []);
+});
+
+test("a voice is not qualified twice", () => {
+  const titles = [
+    titleOf("a.mp3", "day", "Pain Becomes a Gift", 1),
+    titleOf("night-peace.mp3", "night", "Pain Becomes a Gift (night)", 1)
+  ];
+  const words = "[Verse]\nWe sit in quiet stillness as our doubts begin to fade away\n";
+  const songs = [words_of("a.mp3", "day", words), words_of("night-peace.mp3", "night", words)];
+  assert.deepEqual(planQualify({ titles, songs, channelNames: ["day", "night"], defaultChannel: "day" }), []);
+});
+
+test("different songs are renamed, not qualified", () => {
+  const titles = [
+    titleOf("a.mp3", "day", "One Name", 1),
+    titleOf("night-b.mp3", "night", "One Name", 2)
+  ];
+  const songs = [
+    words_of("a.mp3", "day", "[Verse]\nThe morning garden opens wide and gold\n"),
+    words_of("night-b.mp3", "night", "[Verse]\nA river carries every stone to sea\n")
+  ];
+  assert.deepEqual(planQualify({ titles, songs, channelNames: ["day", "night"] }), [],
+    "qualifying would claim they are the same song");
 });

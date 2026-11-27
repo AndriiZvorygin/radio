@@ -23,13 +23,17 @@ import {
   catalogueLyrics,
   catalogueTitles,
   lyricsOverlap,
-  titleFingerprint
+  qualifiedTitle,
+  titleFingerprint,
+  unqualifiedTitle,
+  voiceQualifier
 } from "../program/library/lyrics_identity.mjs";
 import { nameSong, songNamePath } from "./yiniana_producer.mjs";
 import { fileDay, readSongTags, songTags, stampSong } from "../program/library/tags.mjs";
 import { parseTrackName } from "../program/library/catalogue.mjs";
 import { wordPathsFor } from "../program/library/ticker.mjs";
-import { PYASH_ROOT } from "../program/library/roots.mjs";
+import { PYASH_ROOT, housePath } from "../program/library/roots.mjs";
+import { readChannels } from "../program/library/channels.mjs";
 
 const DEFAULT_CATALOGUE = "/home/htaf/pyac/pyash/radio/audio";
 
@@ -109,20 +113,94 @@ export function planRetitle({ titles = [], songs = [] } = {}) {
   return plan;
 }
 
+/**
+ * The songs whose title must carry the voice that sings them.
+ *
+ * The same words are one song, and one song keeps one title. When those words
+ * are sung in more than one voice, the title is shared and the voice is the
+ * difference a listener needs — so the title says it: "Peace (night)".
+ */
+export function planQualify({ titles = [], songs = [], channelNames = [], defaultChannel = "" } = {}) {
+  const wordsBy = new Map(songs.map((song) => [`${song.folder}/${song.filename}`, song]));
+  const groups = new Map();
+  for (const title of titles) {
+    const key = titleFingerprint(unqualifiedTitle(title.title));
+    if (!key) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(title);
+  }
+  const plan = [];
+  for (const [, list] of groups) {
+    if (list.length < 2) continue;
+    // Only the songs that share their words with another: different words are a
+    // different song and are handled by renaming, not by qualifying.
+    const shared = list.filter((entry) => {
+      const mine = wordsBy.get(`${entry.folder}/${entry.filename}`)?.lyrics ?? "";
+      if (!mine) return false;
+      return list.some((other) => {
+        if (other === entry) return false;
+        const theirs = wordsBy.get(`${other.folder}/${other.filename}`)?.lyrics ?? "";
+        return theirs && lyricsOverlap(mine, theirs) >= SAME_SONG_OVERLAP;
+      });
+    });
+    if (shared.length < 2) continue;
+    // The day programme is the station itself and carries no name of its own.
+    // If every song in the group is in a named channel, the first is left bare
+    // so the title still reads as the song rather than as a channel listing.
+    // The default channel is the station itself and carries no qualifier, so
+    // every other voice in the group says which one it is.
+    const named = shared.filter((entry) => voiceQualifier(entry.folder, channelNames, { defaultChannel }));
+    const toQualify = named;
+    for (const entry of toQualify) {
+      const wanted = qualifiedTitle({
+        title: entry.title,
+        folder: entry.folder,
+        channelNames,
+        defaultChannel
+      });
+      if (wanted && wanted !== entry.title) {
+        plan.push({ ...entry, title: wanted, reason: "the same words, sung in another voice" });
+      }
+    }
+  }
+  return plan;
+}
+
+/** Write a title into a song's file, so a player shows it. */
+async function stampTitle({ catalogue, folder, filename, title }) {
+  const filePath = path.join(catalogue, folder, filename);
+  const { topic } = parseTrackName(filename);
+  const current = await readSongTags({ filePath });
+  const tags = songTags({
+    filename,
+    title,
+    date: current.date || await fileDay(filePath),
+    lane: topic
+  });
+  return stampSong({ targetPath: filePath, tags, force: true });
+}
+
 async function main() {
   const dryRun = process.argv.includes("--dry-run");
   const catalogue = process.env.PYA_RADIO_CATALOGUE || DEFAULT_CATALOGUE;
   const radio = path.dirname(path.resolve(catalogue));
+  // The channel lines live in the house's own `radio/`, not beside the songs:
+  // `$RADIO` is runtime data, and the channels are part of what the house says
+  // about itself.
+  const channelsFile = process.env.PYA_RADIO_CHANNELS || housePath("radio", "channels.txt");
+  const channels = await readChannels(channelsFile);
+  const channelNames = channels.map((channel) => channel.name);
 
-  const titles = await catalogueTitles({ catalogueDirectory: catalogue });
-  const songs = await catalogueLyrics({ catalogueDirectory: catalogue });
-  const plan = planRetitle({ titles, songs });
+  let titles = await catalogueTitles({ catalogueDirectory: catalogue });
+  let songs = await catalogueLyrics({ catalogueDirectory: catalogue });
 
-  process.stdout.write(`retitle: ${plan.length} song(s) need a title of their own\n`);
-  if (!plan.length) return;
-
-  const done = [];
-  for (const item of plan) {
+  // First, a song whose words differ from another song's gets a title of its
+  // own. Then, songs that do share their words keep one title and say which
+  // voice sings them.
+  const rename = planRetitle({ titles, songs });
+  process.stdout.write(`retitle: ${rename.length} song(s) need a title of their own\n`);
+  let renamed = 0;
+  for (const item of rename) {
     const { engine, topic } = parseTrackName(item.filename);
     const isDefault = item.folder === "day";
     const namePath = songNamePath(radio, topic, isDefault ? "" : engine);
@@ -141,7 +219,7 @@ async function main() {
       continue;
     }
     if (dryRun) {
-      process.stdout.write(`  would rename ${item.folder}/${item.filename} (was "${item.title}")\n`);
+      process.stdout.write(`  would name ${item.folder}/${item.filename} again (was "${item.title}")\n`);
       continue;
     }
     try {
@@ -153,23 +231,43 @@ async function main() {
         process.stdout.write(`  skip ${item.folder}/${item.filename}: the house gave no name\n`);
         continue;
       }
-      // The name is written into the file too, so a player shows it.
-      const filePath = path.join(catalogue, item.folder, item.filename);
-      const current = await readSongTags({ filePath });
-      const tags = songTags({
-        filename: item.filename,
-        title: name,
-        date: current.date || await fileDay(filePath),
-        lane: topic
-      });
-      await stampSong({ targetPath: filePath, tags, force: true });
-      done.push({ ...item, name });
+      await stampTitle({ catalogue, folder: item.folder, filename: item.filename, title: name });
+      renamed += 1;
       process.stdout.write(`  ${item.folder}/${item.filename}: "${item.title}" -> "${name}"\n`);
     } catch (error) {
       process.stdout.write(`  failed ${item.folder}/${item.filename}: ${error?.message ?? error}\n`);
     }
   }
-  process.stdout.write(`retitle: renamed ${done.length} song(s)\n`);
+
+  // The catalogue has changed under the plan, so it is read again before the
+  // titles are qualified.
+  if (!dryRun) {
+    titles = await catalogueTitles({ catalogueDirectory: catalogue });
+    songs = await catalogueLyrics({ catalogueDirectory: catalogue });
+  }
+  const qualify = planQualify({
+    titles,
+    songs,
+    channelNames,
+    defaultChannel: channelNames[0] ?? ""
+  });
+  process.stdout.write(`retitle: ${qualify.length} song(s) need the voice in the title\n`);
+  let qualified = 0;
+  for (const item of qualify) {
+    if (dryRun) {
+      process.stdout.write(`  would retitle ${item.folder}/${item.filename} -> "${item.title}"\n`);
+      continue;
+    }
+    try {
+      await stampTitle({ catalogue, folder: item.folder, filename: item.filename, title: item.title });
+      qualified += 1;
+      process.stdout.write(`  ${item.folder}/${item.filename}: "${unqualifiedTitle(item.title)}" -> "${item.title}"\n`);
+    } catch (error) {
+      process.stdout.write(`  failed ${item.folder}/${item.filename}: ${error?.message ?? error}\n`);
+    }
+  }
+
+  process.stdout.write(`retitle: renamed ${renamed}, qualified ${qualified}\n`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
