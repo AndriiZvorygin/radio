@@ -17,7 +17,7 @@ import { resolveConfigBool, resolveConfigMap, resolveConfigMapNum, resolveConfig
 import { channelLanes, channelProgrammes, parseChannels, readChannels } from "../program/library/channels.mjs";
 import { countSheetWords, lyricCapacity, sheetFits, songLength } from "../program/library/length.mjs";
 import { shortenSheet } from "../program/library/shape.mjs";
-import { styleRequest } from "../program/library/style.mjs";
+import { combineStyle, styleRequest } from "../program/library/style.mjs";
 import { baseStyleFor } from "../program/library/workflow_style.mjs";
 import { parseLanes } from "../program/library/rotation.mjs";
 import { channelForLane, pickRebuildLane } from "../program/library/balance.mjs";
@@ -304,7 +304,11 @@ export async function chooseSongStyle({ repoRoot, topic, baseStyle = "", sheetPa
   }
   if (!style) return "";
   log(`the style was chosen from ${path.basename(sheetPath, ".txt")}`);
-  return style;
+  // The mind is asked only for the tags this song adds, because the base is
+  // already the channel's voice. The two are joined here, so the channel still
+  // sounds like itself when the mind answers with nothing useful, and a mind
+  // that repeats the base cannot flatten every song into it.
+  return combineStyle({ baseStyle: base, variation: style });
 }
 
 /**

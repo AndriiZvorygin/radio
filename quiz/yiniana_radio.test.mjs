@@ -530,7 +530,7 @@ test("the station serves the words of the song that is playing", async () => {
   assert.equal(words.filename, "ace-step-dignity.mp3");
   assert.equal(words.source, "lyrics", "the words are the words of the song, placed at the times");
   assert.equal(words.lines.length, 1);
-  assert.equal(words.lines[0].text, "The words the house heard.");
+  assert.equal(words.lines[0].text, "The words the house heard.", "a sheet that does not match the hearing falls back to it");
   assert.equal(words.lines[0].start, 10);
   assert.equal(words.downloadUrl, "/song/ace-step-dignity.mp3", "the words name the song they belong to");
 
@@ -859,7 +859,7 @@ test("the station streams the words of the song in step with the audio", async (
   assert.equal(song.filename, "ace-step-dignity.mp3");
   assert.equal(song.source, "lyrics");
   assert.equal(song.lines.length, 1);
-  assert.equal(song.lines[0].text, "The words the house heard.");
+  assert.equal(song.lines[0].text, "The words the house heard.", "a sheet that does not match the hearing falls back to it");
   assert.equal(song.contentStart, 0, "the song says where it stands in the audio");
 
   const clockEvent = text.split("event: clock")[1]?.split("data: ")[1]?.split("\n")[0] || "";
@@ -959,7 +959,11 @@ test("the words of a channel are the words of the song that channel is playing",
   assert.equal(words.channel, "night");
   assert.equal(words.filename, "night-peace.mp3");
   assert.equal(words.source, "lyrics");
-  assert.equal(words.lines[0].text, "The quiet of the night.");
+  // The sheet is the authority on the words when it is the same song the house
+  // heard, so the line is shown as it was written. The heard transcript
+  // supplies the times, not the spelling.
+  assert.equal(words.lines[0].text, "The quiet of the night");
+  assert.equal(words.lines[0].start, 5, "the time came from what the house heard");
 
   const status = await (await fetch(`${base}/status.json?channel=night`)).json();
   assert.equal(status.channel, "night");
@@ -979,7 +983,7 @@ test("the words of a channel are the words of the song that channel is playing",
   const song = JSON.parse(text.split("event: song")[1]?.split("data: ")[1]?.split("\n")[0] || "{}");
   assert.equal(song.channel, "night");
   assert.equal(song.filename, "night-peace.mp3");
-  assert.equal(song.lines[0].text, "The quiet of the night.");
+  assert.equal(song.lines[0].text, "The quiet of the night", "the sheet is the authority on the words");
 
   server.closeAllConnections?.();
   server.close();

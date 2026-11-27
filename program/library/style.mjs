@@ -14,7 +14,11 @@
 // explain it, or answer in a paragraph. This file keeps the style and throws the
 // rest away, so a song is rendered in a caption and never in an essay.
 
-export const MAX_STYLE_CHARS = 400;
+// The longest caption a song is rendered in. A caption is the channel's base
+// style plus the tags this song adds, and the day channel's base alone is about
+// 420 characters, so the ceiling has to be well clear of a base plus a
+// variation or the base itself is cut at a tag boundary.
+export const MAX_STYLE_CHARS = 700;
 export const MIN_STYLE_CHARS = 12;
 
 const STYLE_HEADING = "THE STYLE THE MIND GAVE:";
@@ -97,25 +101,64 @@ export function styleFromAnswer(text) {
 }
 
 /**
+ * The caption a song is rendered in: the channel's own voice, then the tags
+ * this song adds inside it.
+ *
+ * The base is what makes every song of a channel sound like that channel, and
+ * the variation is what makes this song different from its neighbours. They
+ * are kept apart while the mind is asked — it is asked only for the variation
+ * — and joined here, so neither can be lost: a mind that copies the base has
+ * its copy dropped rather than being allowed to flatten every song into it, and
+ * a channel's voice is in every caption whether or not the mind remembered to
+ * say it.
+ */
+export function combineStyle({ baseStyle = "", variation = "" } = {}) {
+  const tags = [];
+  const seen = new Set();
+  const add = (text) => {
+    for (const raw of String(text ?? "").split(",")) {
+      const tag = raw.trim();
+      if (!tag) continue;
+      const key = tag.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      tags.push(tag);
+    }
+  };
+  add(baseStyle);
+  const baseTags = new Set(String(baseStyle ?? "").split(",").map((tag) => tag.trim().toLowerCase()).filter(Boolean));
+  // The mind's tags are added after the base, except any that only repeat it.
+  for (const raw of String(variation ?? "").split(",")) {
+    const tag = raw.trim();
+    if (!tag) continue;
+    const key = tag.toLowerCase();
+    if (baseTags.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    tags.push(tag);
+  }
+  return clampStyle(tags.join(", "));
+}
+
+/**
  * The request the mind is given: the sheet of the song and the base style.
  */
 export function styleRequest({ sheet = "", baseStyle = "", bpm = 0, engine = "" } = {}) {
   const parts = [];
-  parts.push("You are choosing the musical style for one song.\n");
-  parts.push("You are given the song's words and the base style the station already uses.");
-  parts.push("Keep everything that makes the station sound like itself");
-  parts.push("(the voice, the instrumentation family, the production quality),");
-  parts.push("and change what should change for THIS song: its mood, its images, its pace.\n");
+  parts.push("You are writing the style caption for one song. The caption is read by a music model, so it must name sound and not meaning.\n");
+  parts.push("The caption is built from tags. A tag is a short noun phrase that names something the renderer can do: a genre, an instrument, a timbre, a texture, a production quality, a vocal character, an energy. \"warm male lead\" is a tag. \"imagery of sunlight\" and \"seeds growing\" are not: a music model cannot sing an image, so those words are wasted.\n");
+  parts.push("The base style is the channel's own voice. It is already applied to every song the channel sings, so it is the frame you are working inside. You are not writing it again: you are writing the tags this one song adds to it.\n");
   parts.push("Rules:");
-  parts.push("- One line only. Comma-separated style tags, the way a music model reads them.");
-  parts.push("- Keep the base style's voice and production. Do not invent a new singer.");
-  parts.push("- Let the song's own images choose the instruments and the mood.");
+  parts.push("- One line only, comma-separated tags.");
+  parts.push("- Write 6 to 10 tags of your own. Do not copy the base style's tags: the base is already applied, and copying it makes every song sound the same.");
+  parts.push("- Do not restate what the base already says (the genre, the singer, the general production). Add what is specific to THIS song.");
+  parts.push("- Every tag must name a sound: an instrument, a timbre, a texture, a rhythm feel, a dynamic shape, an energy. Never an image, a theme, a concept, a feeling word alone, or a lyric.");
+  parts.push("- Choose from the song's own words: what does this song actually sound like? A song about a garden has fingerpicked acoustic guitar and brushed drums; a song about fear breaking has a low drone and a rising swell.");
   parts.push("- Do not write lyrics, a title, or an explanation.");
   parts.push("- Do not add a bpm tag; the tempo is set by the channel.");
   if (Number(bpm) > 0) parts.push(`- The song is sung at ${Number(bpm)} bpm.`);
   if (String(engine ?? "").trim()) parts.push(`- The voice is: ${String(engine).trim()}.`);
   parts.push("");
-  parts.push("BASE STYLE:");
+  parts.push("BASE STYLE (already applied — do not repeat it):");
   parts.push(String(baseStyle ?? "").trim());
   parts.push("");
   parts.push("THE SONG'S WORDS:");

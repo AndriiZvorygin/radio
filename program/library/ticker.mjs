@@ -166,23 +166,104 @@ export function withinSong(lines = [], durationSeconds = 0) {
 }
 
 /**
+ * The sheet's own lines, with the times the house heard them where it can.
+ *
+ * The aligned transcript is what the house heard, so it carries the time of
+ * every line — but it is a transcript: it has no `[Verse]`/`[Chorus]` marks,
+ * and the hear lane can drop a line it did not catch (a repeated chorus line is
+ * the usual casualty). Rendering it alone therefore loses the song's shape and
+ * sometimes a line that is sung.
+ *
+ * The sheet is the authority on what the song is made of, so its lines are the
+ * lines a listener is shown, section marks and all. Each sheet line takes the
+ * time of the heard line it matches; a line the house did not catch keeps a
+ * place in the order, timed between the lines around it, rather than being
+ * dropped from the page.
+ */
+export function sheetLinesWithTiming({ sheet = "", aligned = "", durationSeconds = 0 } = {}) {
+  const words = parseSheet(sheet);
+  if (!words.length) return [];
+  const heard = parseSrt(aligned);
+  const normalize = (text) => String(text ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]+/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  const remaining = heard.map((line) => ({ ...line, key: normalize(line.text) }));
+  const timed = [];
+  let cursor = 0;
+  for (const word of words) {
+    const key = normalize(word.text);
+    let match = -1;
+    for (let index = cursor; index < remaining.length; index += 1) {
+      const candidate = remaining[index].key;
+      if (candidate === key || candidate.includes(key) || key.includes(candidate)) {
+        match = index;
+        break;
+      }
+    }
+    if (match >= 0) {
+      const line = remaining[match];
+      timed.push({ text: word.text, section: word.section, start: Number(line.start), end: Number(line.end), heard: true });
+      cursor = match + 1;
+      continue;
+    }
+    timed.push({ text: word.text, section: word.section, start: null, end: null, heard: false });
+  }
+  let matched = 0;
+  for (const line of timed) if (line.heard) matched += 1;
+  // The sheet and the hearing have to be about the same song. When most of the
+  // sheet cannot be found in what was heard, they are not the same words, and
+  // merging them would drop lines the house actually heard. That is not a shape
+  // worth keeping — it is a mismatch, so the caller falls back to the transcript.
+  if (!heard.length || matched === 0 || matched < Math.ceil(heard.length * 0.5)) return [];
+  // A line the house did not catch has no time of its own. It takes the gap
+  // between its timed neighbours, so it appears in the right place rather than
+  // at the front or the end of the song.
+  for (let index = 0; index < timed.length; index += 1) {
+    if (timed[index].start !== null) continue;
+    let before = index - 1;
+    while (before >= 0 && timed[before].start === null) before -= 1;
+    let after = index + 1;
+    while (after < timed.length && timed[after].start === null) after += 1;
+    const left = before >= 0 ? Number(timed[before].end ?? timed[before].start) : 0;
+    const right = after < timed.length ? Number(timed[after].start) : (Number(durationSeconds) || left);
+    let count = 1;
+    let probe = index + 1;
+    while (probe < timed.length && timed[probe].start === null) {
+      count += 1;
+      probe += 1;
+    }
+    const span = Math.max(0, right - left);
+    const each = span / Math.max(1, count + 1);
+    const slot = timed.slice(index, index + count);
+    slot.forEach((line, offset) => {
+      line.start = Number((left + each * (offset + 1)).toFixed(3));
+      line.end = Number((left + each * (offset + 2)).toFixed(3));
+    });
+  }
+  return withinSong(timed, durationSeconds);
+}
+
+/**
  * The words of a song, with the time of every line.
  *
- * The words are the words of the song, as they were written: the alignment
- * places them at the times the hear lane heard them.
- *
- * A song the house could not align is placed on the words that were heard:
- * every line of the sheet is put where its own words were sung, and a line
- * the song never sang is left out. A song that was never heard at all falls
- * back to its sheet, with the lines spread over the length of the song and
- * the first of them after the opening the song begins with.
+ * The sheet is the authority on what the song is made of, so its lines are the
+ * lines a listener is shown, section marks and all. The times come from the
+ * aligned transcript where the house heard the line. A song whose sheet does
+ * not match what was heard, or that was never heard at all, falls back to the
+ * transcript or to its sheet spread over the length of the song.
  */
 export function timedLines({ aligned = "", sheet = "", transcript = "", durationSeconds = 0 } = {}) {
+  const words = parseSheet(sheet);
+  if (words.length && aligned) {
+    const merged = sheetLinesWithTiming({ sheet, aligned, durationSeconds });
+    if (merged.length) return { source: "lyrics", lines: merged };
+  }
   const sung = parseSrt(aligned);
   if (sung.length) {
     return { source: "lyrics", lines: withinSong(sung, durationSeconds) };
   }
-  const words = parseSheet(sheet);
   if (!words.length) return { source: "none", lines: [] };
   const cues = parseSrt(transcript);
   if (cues.length) {

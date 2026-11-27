@@ -9,6 +9,7 @@ import {
   buildTeachingPath,
   buildTopicPattern,
   collectTopicExcerpts,
+  DEFAULT_MAX_SOURCE_BYTES,
   readCardFromResult,
   runLyricsChain,
   slugifyTopic,
@@ -457,4 +458,30 @@ test("a chain that is not a rebuild keeps the card it already has", async () => 
   assert.equal(second.reused, true);
 
   await fs.rm(root, { recursive: true, force: true });
+});
+
+test("a source never grows past its cap", async () => {
+  // The cap was checked before the last file was added, so the last file always
+  // went over: a 96 KB cap produced a 98 KB source. The cap is what bounds the
+  // learn pass, which reads the source in fixed chunks, so an overshoot is
+  // minutes of reading.
+  const root = await makeTempDir("lyrics-chain-");
+  const year = path.join(root, "1999");
+  await fs.mkdir(year, { recursive: true });
+  for (let index = 0; index < 40; index += 1) {
+    const body = Array.from({ length: 40 }, (_, line) => `Peace is here in line ${line} of file ${index}.`).join("\n");
+    await fs.writeFile(path.join(year, `00${String(index).padStart(2, "0")}.txt`), `${body}\n`, "utf8");
+  }
+
+  const result = await collectTopicExcerpts({ corpusDir: root, topic: "peace", maxSourceBytes: 4096 });
+  assert.ok(result.bytes <= 4096, `the source stays inside its cap, got ${result.bytes}`);
+
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("one song's teaching is read from a source a song can afford", () => {
+  // A song is about 250 words. The default was 96 KB, which the learn pass reads
+  // in 8 KB chunks — seventeen of them, and the better part of an hour.
+  assert.ok(DEFAULT_MAX_SOURCE_BYTES <= 32 * 1024, "the default source is small enough for one song");
+  assert.ok(DEFAULT_MAX_SOURCE_BYTES >= 8 * 1024, "and still enough to ground a teaching");
 });

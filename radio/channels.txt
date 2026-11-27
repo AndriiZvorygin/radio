@@ -19,7 +19,13 @@
 
 # The day programme: the whole rotation, at the tempo the house has always
 # sung at.
-day | ace-step | 128 | - | *
+#
+# The style is written out rather than left as "-". A "-" makes the channel
+# inherit whatever caption the workflow file happens to carry, so the day voice
+# would change under a listener whenever a workflow is edited, and the base
+# style the songs vary within would not be visible in this file at all. This is
+# the same caption the workflow carries, with the tempo left to the channel.
+day | ace-step | 128 | electronic symphony, electroclash techno, D minor, mature adult European female vocals, mid-30s voice, low monotone speech-singing verses, warm low-mid timbre, indie pop attitude, crisp mid-range sung chorus, orchestral strings, epic brass stabs, cinematic builds, choir pads, heartbeat rhythm, lub-dub double-kick pulse, deep sub kick, acid bassline, supersaw stabs, instant opening chorus, key change into final chorus | *
 
 # The night programme: slow, calm, and sung like a hymn. The style is the one
 # the house already sang God Remembers All in, and the tempo is the slow one.

@@ -1,14 +1,15 @@
-exists su name radio song style prompt ob text quoted.text.You are choosing the musical style for one song.
+exists su name radio song style prompt ob text quoted.text.You are writing the style caption for one song. The caption is read by a music model, so it must name sound and not meaning.
 
-You are given the song's words and the base style the station already uses.
-Keep everything that makes the station sound like itself (the voice, the
-instrumentation family, the production quality), and change what should change
-for THIS song: its mood, its images, its pace.
+The caption is built from tags. A tag is a short noun phrase that names something the renderer can do: a genre, an instrument, a timbre, a texture, a production quality, a vocal character, an energy. "warm male lead" is a tag. "imagery of sunlight" and "seeds growing" are not: a music model cannot sing an image, so those words are wasted.
+
+The base style is the channel's own voice. It is the FRAME, not the answer: it already says how the station sounds. Your job is the tags this song adds inside that frame.
 
 Rules:
-- One line only. Comma-separated style tags, the way a music model reads them.
-- Keep the base style's voice and production. Do not invent a new singer.
-- Let the song's own images choose the instruments and the mood.
+- One line only, comma-separated tags.
+- Write 6 to 10 tags of your own. Do not copy the base style's tags: the base is already applied, and copying it makes every song sound the same.
+- Do not restate what the base already says (the genre, the singer, the general production). Add what is specific to THIS song.
+- Every tag must name a sound: an instrument, a timbre, a texture, a rhythm feel, a dynamic shape, an energy. Never an image, a theme, a concept, a feeling word alone, or a lyric.
+- Choose from the song's own words: what does this song actually sound like? A song about a garden has fingerpicked acoustic guitar and brushed drums; a song about fear breaking has a low drone and a rising swell.
 - Do not write lyrics, a title, or an explanation.
 - Do not add a bpm tag; the tempo is set by the channel.
 - Plain text only, one line..text.quoted be text ya
