@@ -87,6 +87,36 @@ async function makeStation(root, { lanes = ["dignity", "peace"], published = [],
   return radio;
 }
 
+function mp3WithPrompt(prompt, title) {
+  const audio = syntheticMp3();
+  const frame = (id, body) => {
+    const header = Buffer.alloc(10);
+    header.write(id, 0, 4, "latin1");
+    const size = body.length;
+    header[4] = (size >>> 21) & 0x7f;
+    header[5] = (size >>> 14) & 0x7f;
+    header[6] = (size >>> 7) & 0x7f;
+    header[7] = size & 0x7f;
+    return Buffer.concat([header, body]);
+  };
+  const text = (value) => Buffer.concat([Buffer.from([3]), Buffer.from(String(value), "utf8"), Buffer.from([0])]);
+  const desc = Buffer.from("prompt", "utf8");
+  const txxx = Buffer.concat([Buffer.from([3]), desc, Buffer.from([0]), Buffer.from(String(prompt), "utf8")]);
+  const body = Buffer.concat([
+    frame("TIT2", text(title)),
+    frame("TXXX", txxx)
+  ]);
+  const header = Buffer.alloc(10);
+  header.write("ID3", 0, "latin1");
+  header[3] = 4;
+  const size = body.length;
+  header[6] = (size >>> 21) & 0x7f;
+  header[7] = (size >>> 14) & 0x7f;
+  header[8] = (size >>> 7) & 0x7f;
+  header[9] = size & 0x7f;
+  return Buffer.concat([header, body, audio]);
+}
+
 async function writeName({ namePath, name = "We Carry the Light" }) {
   await fs.writeFile(namePath, `${name}\n`, "utf8");
   return namePath;
@@ -993,5 +1023,70 @@ test("a rebuild of a night lane researches the words instead of copying the old 
 
   assert.deepEqual(research, [true], "the rebuild asked for fresh words");
 
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("a new song whose words another voice already sings names its own voice", async () => {
+  // The same words in another voice are the same song, so the song keeps its
+  // title and this voice says which one it is: "Peace (night)".
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "yiniana-producer-"));
+  const radio = await makeStation(root, { lanes: ["peace"], published: [] });
+  const words = "[Verse]\nWe carry the light inside the room and wait for morning\n";
+  const lyrics = path.join(radio, "lyrics");
+  await fs.writeFile(path.join(lyrics, "song-peace.txt"), words);
+
+  // The day song is already on the air with these words and this title.
+  const day = path.join(radio, "audio", "day");
+  await fs.mkdir(day, { recursive: true });
+  const prompt = JSON.stringify({ "94": { inputs: { lyrics: words, instrumental: false } } });
+  await fs.writeFile(path.join(day, "ace-step-peace.mp3"), mp3WithPrompt(prompt, "We Carry the Light"));
+
+  const named = await ensureSongName({
+    repoRoot: root,
+    topic: "peace",
+    radioDirectory: radio,
+    sheetPath: path.join(lyrics, "song-peace.txt"),
+    engine: "night",
+    own: true,
+    channel: "night",
+    channelNames: ["day", "night"],
+    defaultChannel: "day",
+    name: async ({ namePath }) => {
+      await fs.writeFile(namePath, "We Carry the Light\n", "utf8");
+      return namePath;
+    }
+  });
+
+  assert.equal(named, "We Carry the Light (night)", "the voice is written beside the title");
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("a song the default channel sings stays bare", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "yiniana-producer-"));
+  const radio = await makeStation(root, { lanes: ["peace"], published: [] });
+  const words = "[Verse]\nWe carry the light inside the room and wait for morning\n";
+  const lyrics = path.join(radio, "lyrics");
+  await fs.writeFile(path.join(lyrics, "song-peace.txt"), words);
+  const day = path.join(radio, "audio", "day");
+  await fs.mkdir(day, { recursive: true });
+  const prompt = JSON.stringify({ "94": { inputs: { lyrics: words, instrumental: false } } });
+  await fs.writeFile(path.join(day, "ace-step-peace.mp3"), mp3WithPrompt(prompt, "We Carry the Light"));
+
+  const named = await ensureSongName({
+    repoRoot: root,
+    topic: "peace",
+    radioDirectory: radio,
+    sheetPath: path.join(lyrics, "song-peace.txt"),
+    engine: "ace-step",
+    own: false,
+    channel: "day",
+    channelNames: ["day", "night"],
+    defaultChannel: "day",
+    name: async ({ namePath }) => {
+      await fs.writeFile(namePath, "We Carry the Light\n", "utf8");
+      return namePath;
+    }
+  });
+  assert.equal(named, "We Carry the Light", "the station itself needs no qualifier");
   await fs.rm(root, { recursive: true, force: true });
 });
