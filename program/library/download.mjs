@@ -62,12 +62,19 @@ export function downloadNameFromPath(pathname) {
  * Where a download of that name lives, inside the catalogue folder and
  * nowhere else.
  */
-export function resolveDownloadPath({ catalogueDirectory, filename }) {
+export function resolveDownloadPath({ catalogueDirectory, filename, trackPath = "" }) {
   const folder = path.resolve(String(catalogueDirectory ?? ""));
   const name = String(filename ?? "").trim();
   if (!folder || !name) return "";
   if (name.includes("/") || name.includes("\\") || name.includes("\0")) return "";
   if (name === "." || name === "..") return "";
+  // A song found in a channel's folder carries the path it was read from, so it
+  // is served from there rather than from the catalogue root.
+  const known = String(trackPath ?? "").trim();
+  if (known) {
+    const resolved = path.resolve(known);
+    if (resolved.startsWith(folder + path.sep) && resolved.endsWith(path.sep + path.basename(name))) return resolved;
+  }
   const target = path.resolve(folder, name);
   if (target !== folder && !target.startsWith(folder + path.sep)) return "";
   return target;

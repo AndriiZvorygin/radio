@@ -641,8 +641,8 @@ prah
 su name hymn christian faith from text lyric to name text pass be ceremony def
   su name subject stage ob text of from of this to name text hymn faith subject be text do
   ob text "false" to name text hymn faith named be text do
-  ob name text hymn faith subject from text "/\\b(?:jesus|christ|messiah|lord|gospel|scripture|psalm|gethsemane|golgotha|calvary|resurrect\\w*|redeem\\w*|salvation|grace)\\b/i" be resemble then ob text "true" to name text hymn faith named be text do
-  ob name text hymn faith subject from text "/\\b(?:[1-3]\\s?(?:samuel|kings|chronicles|corinthians|thessalonians|timothy|peter|john)|(?:genesis|exodus|leviticus|numbers|deuteronomy|joshua|judges|ruth|ezra|nehemiah|esther|job|psalms?|proverbs|ecclesiastes|isaiah|jeremiah|lamentations|ezekiel|daniel|hosea|joel|amos|obadiah|jonah|micah|nahum|habakkuk|zephaniah|haggai|zechariah|malachi|matthew|mark|luke|acts?|romans|galatians|ephesians|philippians|colossians|titus|hebrews|james|jude|revelation)\\s+\\d{1,3}(?::\\d{1,3})?)\\b/i" be resemble then ob text "true" to name text hymn faith named be text do
+  ob name text hymn faith subject from text "/\\b(?:jesus|christ|messiah|lord|god|father|spirit|holy ghost|gospel|scripture|psalm|gethsemane|golgotha|calvary|resurrect\\w*|redeem\\w*|salvation|grace)\\b/i" be resemble then ob text "true" to name text hymn faith named be text do
+  ob name text hymn faith subject from text "/\\b(?:[1-3]\\s?(?:samuel|kings|chronicles|corinthians|thessalonians|timothy|peter|john)|(?:genesis|exodus|leviticus|numbers|deuteronomy|joshua|judges|ruth|ezra|nehemiah|esther|job|psalms?|proverbs|ecclesiastes|isaiah|jeremiah|lamentations|ezekiel|daniel|hosea|joel|amos|obadiah|jonah|micah|nahum|habakkuk|zephaniah|haggai|zechariah|malachi|matthew|mark|luke|john|acts?|romans|galatians|ephesians|philippians|colossians|titus|hebrews|james|jude|revelation)\\s+\\d{1,3}(?::\\d{1,3})?)\\b/i" be resemble then ob text "true" to name text hymn faith named be text do
   ob name text hymn faith named to name text pass be text do
   su name pass ret
 prah

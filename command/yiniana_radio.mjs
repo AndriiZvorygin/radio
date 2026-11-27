@@ -40,6 +40,17 @@ const DEFAULT_CHANNELS = "radio/channels.txt";
 const RESCAN_MS = 15 * 1000;
 const CLOCK_MS = 250;
 
+// Does the catalogue hold a folder by this name? A channel's folder is its
+// programme when it is there.
+async function directoryExists(folder) {
+  try {
+    const stat = await fs.stat(folder);
+    return stat.isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 function jsonResponse(res, status, value) {
   const body = JSON.stringify(value, null, 2);
   res.writeHead(status, {
@@ -427,7 +438,9 @@ export function createRadioServer({ station = null, channels = [], stationName =
       // same guards, served as a stream a player can open.
       const name = downloadNameFromPath(pathname.replace(LISTEN_PREFIX, DOWNLOAD_PREFIX));
       const known = name ? everyTrack().find((track) => track.filename === name) : null;
-      const file = known ? resolveDownloadPath({ catalogueDirectory, filename: name }) : "";
+      // A song carries its own path, so a song in a channel's folder is served
+      // from that folder without the station guessing which one it is in.
+      const file = known ? resolveDownloadPath({ catalogueDirectory, filename: known.filename, trackPath: known.path }) : "";
       if (!known || !file) {
         jsonResponse(res, 404, { ok: false, error: "no such song" });
         return;
@@ -458,7 +471,7 @@ export function createRadioServer({ station = null, channels = [], stationName =
     if (pathname.startsWith(DOWNLOAD_PREFIX)) {
       const name = downloadNameFromPath(pathname);
       const known = name ? everyTrack().find((track) => track.filename === name) : null;
-      const file = known ? resolveDownloadPath({ catalogueDirectory, filename: name }) : "";
+      const file = known ? resolveDownloadPath({ catalogueDirectory, filename: known.filename, trackPath: known.path }) : "";
       if (!known || !file) {
         jsonResponse(res, 404, { ok: false, error: "no such song" });
         return;
@@ -556,6 +569,62 @@ export async function stationProgrammes({ cwd = process.cwd() } = {}) {
 }
 
 /**
+ * Bring the running station up to a freshly read programme.
+ *
+ * The station rescans the catalogue every few seconds. A rescan also re-reads
+ * the lanes, the rotation file and the channels, so a song the rotation now
+ * allows, or a lane that was added, reaches a listener without a restart.
+ *
+ * A song that was re-tagged or re-heard keeps its filename and changes what it
+ * says; a song that was re-rendered keeps its name and changes how long it is.
+ * Comparing the whole shape means all of those reach the station too, not just
+ * a song arriving or leaving.
+ *
+ * Returns how many channels changed.
+ */
+export function applyProgrammes({ channels = [], next = [], createStation = createRadioStation, log = () => {} } = {}) {
+  const running = Array.isArray(channels) ? channels : [];
+  let changed = 0;
+  for (let index = 0; index < next.length; index += 1) {
+    const incoming = next[index];
+    if (!running[index]) {
+      // A channel the station did not have when it started is a channel a
+      // listener may now ask for, so it is brought up here rather than at the
+      // next restart. The server reads the array by reference, so a push is
+      // enough for it to answer.
+      const station = createStation({ tracks: incoming.tracks });
+      station.on?.("track", ({ track }) => {
+        log(`yiniana radio [${incoming.name || "house"}]: now playing ${track.title}`);
+      });
+      station.start?.();
+      running.push({ ...incoming, station });
+      changed += 1;
+      continue;
+    }
+    const current = running[index];
+    const before = programmeShape(current.station?.tracks);
+    const after = programmeShape(incoming.tracks);
+    const contract = current.contract;
+    const nextContract = incoming.contract;
+    const sameContract = contract && nextContract
+      && contract.size === nextContract.size
+      && [...nextContract].every((name) => contract.has(name));
+    if (before === after && sameContract) continue;
+    changed += 1;
+    current.station?.setTracks?.(incoming.tracks);
+    current.tracks = incoming.tracks;
+    // Keep the programme itself current, so a name the rotation no longer
+    // allows does not stay playable through a stale contract.
+    Object.assign(current, {
+      lanes: incoming.lanes,
+      songs: incoming.songs,
+      contract: nextContract
+    });
+  }
+  return changed;
+}
+
+/**
  * Read the station settings from the pyash configuration surface and bring
  * the station up.
  */
@@ -574,23 +643,30 @@ export async function startRadioStation({ cwd = process.cwd(), listen = true } =
     : path.resolve(cwd, resolveConfigText("radio catalogue") || DEFAULT_CATALOGUE);
   const lyricsDirectory = path.resolve(path.dirname(catalogueDirectory), "lyrics");
   const stationName = resolveConfigText("radio station name") || DEFAULT_STATION_NAME;
-  const programmes = await stationProgrammes({ cwd });
   const buildProgramme = async () => {
-    // The lanes, the rotation file and the catalogue are read every time, so
-    // a new lane or a new song joins the programme without the station being
-    // restarted.
+    // The lanes, the rotation file, the channels and the catalogue are read
+    // every time, so a new lane, a new song, or a song moved into a channel's
+    // folder joins the programme without the station being restarted.
+    //
+    // A channel with a folder of its own plays that folder and only that
+    // folder: the folder is the programme, so a song is in the night programme
+    // because it is in `radio/audio/night/`. A channel without a folder is
+    // still read from the catalogue root and still governed by the rotation.
     const built = [];
-    for (const programme of programmes) {
+    for (const programme of await stationProgrammes({ cwd })) {
+      const folder = String(programme.folder ?? "").trim();
+      const hasFolder = folder ? await directoryExists(path.join(catalogueDirectory, folder)) : false;
       const tracks = orderTracks(
         await scanCatalogue({
           directory: catalogueDirectory,
           lyricsDirectory,
-          contract: programme.contract,
-          own: programme.own
+          contract: hasFolder ? null : programme.contract,
+          own: programme.own,
+          folder: hasFolder ? folder : ""
         }),
-        programme.order
+        hasFolder ? [] : programme.order
       );
-      built.push({ ...programme, tracks });
+      built.push({ ...programme, tracks, folder: hasFolder ? folder : "" });
     }
     return built;
   };
@@ -606,21 +682,7 @@ export async function startRadioStation({ cwd = process.cwd(), listen = true } =
   const siteUrl = String(resolveConfigText("radio station url") ?? "").trim().replace(/\/+$/u, "");
   const { server } = createRadioServer({ channels, stationName, catalogueDirectory, siteUrl });
   const rescan = setInterval(async () => {
-    const next = await buildProgramme();
-    let changed = 0;
-    for (let index = 0; index < channels.length; index += 1) {
-      // The programme is what a listener sees, not just which files it holds: a
-      // song that was re-tagged or re-heard keeps its filename and changes what
-      // it says, and a song that was re-rendered keeps its name and changes how
-      // long it is. Comparing all four means a rename, a fresh transcript or a
-      // new render reaches the station without a restart.
-      const before = programmeShape(channels[index].station.tracks);
-      const after = programmeShape(next[index].tracks);
-      if (before === after) continue;
-      changed += 1;
-      channels[index].station.setTracks(next[index].tracks);
-      channels[index].tracks = next[index].tracks;
-    }
+    const changed = applyProgrammes({ channels, next: await buildProgramme() });
     if (changed) {
       process.stdout.write(`yiniana radio: ${changed} channel(s) now hold a different programme\n`);
     }

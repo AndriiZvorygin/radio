@@ -89,6 +89,19 @@ export function channelSongs(channel, topics = []) {
 }
 
 /**
+ * The folder of a channel's songs, when the channel has one.
+ *
+ * The catalogue holds one folder per channel and the folder is the programme,
+ * so this is where a channel's songs are read from. A channel without a folder
+ * is read from the catalogue root, which is how a station that has not been
+ * sorted into folders still plays.
+ */
+export function channelFolder(channel) {
+  const name = String(channel?.name ?? "").trim();
+  return name || "";
+}
+
+/**
  * The programme of one channel: the songs it plays, in the order it plays
  * them, and the contract that keeps the other songs out.
  *
@@ -98,6 +111,11 @@ export function channelSongs(channel, topics = []) {
  *
  * A channel that is not the default one sings in a voice of its own, so its
  * songs carry a sheet of their own.
+ *
+ * A channel's folder, when the catalogue has one by that name, is the channel's
+ * programme: every song in the folder plays, and the folder rather than the
+ * contract decides what the channel holds. The contract is still built, because
+ * a channel without a folder is a channel the rotation still governs.
  */
 export function channelProgramme({ channel = null, topics = [], house = [], default: isDefault = false } = {}) {
   const songs = channelSongs(channel, topics);
@@ -119,6 +137,7 @@ export function channelProgramme({ channel = null, topics = [], house = [], defa
     ...(channel ?? {}),
     default: isDefault,
     own: !isDefault,
+    folder: channelFolder(channel),
     lanes: channelLanes(channel, topics),
     songs: order,
     contract

@@ -78,16 +78,26 @@ export async function findLyricSheet(lyricsDirectory, topic, engine = "", { own 
  * are not audio, and files whose frames cannot be read, are left out: the
  * station plays what it can play.
  *
+ * The catalogue holds one folder per channel, and the folder IS the programme:
+ * `radio/audio/night/` is every song the night channel plays, and a song is in
+ * the night programme because it is in that folder. The engine prefix is still
+ * read off the name, so a song keeps its voice when it moves between channels.
+ *
+ * A file that lies directly in the catalogue root is read too, so a catalogue
+ * that has not been sorted into folders still plays.
+ *
  * When a contract is given, only the songs of the rotation are read. An
  * experiment that shares the catalogue folder is kept on disk and stays out
  * of the programme.
  */
-export async function scanCatalogue({ directory, lyricsDirectory = "", contract = null, own = false } = {}) {
-  const folder = String(directory ?? "").trim();
-  if (!folder) return [];
+export async function scanCatalogue({ directory, lyricsDirectory = "", contract = null, own = false, folder = "" } = {}) {
+  const root = String(directory ?? "").trim();
+  if (!root) return [];
+  // A named folder is one channel's programme: it is read alone.
+  const base = folder ? path.join(root, folder) : root;
   let entries = [];
   try {
-    entries = await fs.readdir(folder, { withFileTypes: true });
+    entries = await fs.readdir(base, { withFileTypes: true });
   } catch {
     return [];
   }
@@ -98,7 +108,7 @@ export async function scanCatalogue({ directory, lyricsDirectory = "", contract 
   const tracks = [];
   for (const filename of names) {
     if (!inContract(filename, contract)) continue;
-    const filePath = path.join(folder, filename);
+    const filePath = path.join(base, filename);
     let buffer = null;
     try {
       buffer = await fs.readFile(filePath);
@@ -113,7 +123,11 @@ export async function scanCatalogue({ directory, lyricsDirectory = "", contract 
     const title = readId3Title(buffer) || laneTitle;
     tracks.push({
       filename,
+      // The path a listener's song is read from. A song in a channel folder is
+      // servable by that path; the download and listen routes use it, so a
+      // nested song is found without searching every folder again.
       path: filePath,
+      folder: folder || "",
       engine,
       topic,
       title,
@@ -128,6 +142,27 @@ export async function scanCatalogue({ directory, lyricsDirectory = "", contract 
     });
   }
   return tracks;
+}
+
+/**
+ * The channel folders the catalogue holds. A channel with a folder of its own
+ * plays that folder; a channel without one keeps the songs that lie directly
+ * in the catalogue root, which is how a station that has not been sorted yet
+ * still plays.
+ */
+export async function channelFolders({ directory } = {}) {
+  const root = String(directory ?? "").trim();
+  if (!root) return { folders: [], names: [] };
+  try {
+    const entries = await fs.readdir(root, { withFileTypes: true });
+    const folders = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+    const loose = entries
+      .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".mp3"))
+      .map((entry) => entry.name);
+    return { folders: folders.filter((name) => !name.startsWith(".")), names: loose };
+  } catch {
+    return { folders: [], names: [] };
+  }
 }
 
 /**

@@ -18,7 +18,7 @@ import { renderStationPage } from "../program/library/page.mjs";
 import { laneLabel } from "../program/library/catalogue.mjs";
 import { contractNames, contractWithOrder, inContract, orderTracks, parseLanes, parseRotation, readLanes, readRotation } from "../program/library/rotation.mjs";
 import { createRadioStation, programmeShape, shuffleTracks } from "../program/library/station.mjs";
-import { createRadioServer, formatHost, publicChannels, stationProgrammes } from "../command/yiniana_radio.mjs";
+import { createRadioServer, applyProgrammes, formatHost, publicChannels, stationProgrammes } from "../command/yiniana_radio.mjs";
 import { loadDefaultConfig } from "../../../../command/run_pya_helpers.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
@@ -1035,4 +1035,78 @@ test("a programme that did not change is the same programme", () => {
     { filename: "b.mp3", title: "Two", lyricSheet: "sheet-b.txt", durationSeconds: 180 }
   ];
   assert.equal(programmeShape(tracks), programmeShape(tracks.map((track) => ({ ...track }))));
+});
+
+test("a song the rotation now allows joins the station without a restart", () => {
+  // The rescan re-reads the rotation, so a name that was added to it reaches a
+  // listener even though the channel was built when the file did not have it.
+  const station = {
+    tracks: [{ filename: "az-old.mp3", title: "Old", lyricSheet: "", durationSeconds: 100 }],
+    setTracks(next) { this.tracks = next; }
+  };
+  const channels = [{
+    name: "day",
+    contract: new Set(["az-old.mp3"]),
+    tracks: station.tracks,
+    station
+  }];
+  const next = [{
+    name: "day",
+    contract: new Set(["az-old.mp3", "ace-step-hardest-chapters.mp3"]),
+    lanes: ["hardest chapters"],
+    songs: ["ace-step-hardest-chapters.mp3"],
+    tracks: [
+      { filename: "az-old.mp3", title: "Old", lyricSheet: "", durationSeconds: 100 },
+      { filename: "ace-step-hardest-chapters.mp3", title: "Hardest Chapters", lyricSheet: "song-hardest-chapters.txt", durationSeconds: 240 }
+    ]
+  }];
+
+  const changed = applyProgrammes({ channels, next });
+
+  assert.equal(changed, 1, "the channel changed");
+  assert.deepEqual(station.tracks.map((track) => track.filename), ["az-old.mp3", "ace-step-hardest-chapters.mp3"]);
+  assert.ok(channels[0].contract.has("ace-step-hardest-chapters.mp3"), "the contract is kept current");
+});
+
+test("a rescan that found nothing new leaves the channel alone", () => {
+  const tracks = [{ filename: "az-old.mp3", title: "Old", lyricSheet: "", durationSeconds: 100 }];
+  let writes = 0;
+  const station = {
+    tracks,
+    setTracks() { writes += 1; }
+  };
+  const channels = [{ name: "day", contract: new Set(["az-old.mp3"]), tracks, station }];
+  const next = [{ name: "day", contract: new Set(["az-old.mp3"]), lanes: [], songs: [], tracks: tracks.map((t) => ({ ...t })) }];
+
+  assert.equal(applyProgrammes({ channels, next }), 0);
+  assert.equal(writes, 0, "an unchanged programme is not written again");
+});
+
+test("a channel added to the channels file is brought up by the rescan", () => {
+  const created = [];
+  const station = { tracks: [{ filename: "az-old.mp3", title: "Old", lyricSheet: "", durationSeconds: 100 }] };
+  const channels = [{ name: "day", contract: new Set(["az-old.mp3"]), tracks: station.tracks, station }];
+  const next = [
+    { name: "day", contract: new Set(["az-old.mp3"]), lanes: [], songs: [], tracks: station.tracks },
+    {
+      name: "slow",
+      contract: new Set(["night-peace.mp3"]),
+      lanes: ["peace"],
+      songs: ["night-peace.mp3"],
+      tracks: [{ filename: "night-peace.mp3", title: "Peace", lyricSheet: "", durationSeconds: 240 }]
+    }
+  ];
+  const createStation = ({ tracks }) => {
+    const made = { tracks, started: false, start() { this.started = true; }, on() { return this; } };
+    created.push(made);
+    return made;
+  };
+
+  const changed = applyProgrammes({ channels, next, createStation });
+
+  assert.equal(changed, 1);
+  assert.equal(channels.length, 2, "the new channel joins the running list");
+  assert.equal(channels[1].name, "slow");
+  assert.equal(created.length, 1);
+  assert.ok(created[0].started, "the new channel is started");
 });

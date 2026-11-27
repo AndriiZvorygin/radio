@@ -20,6 +20,13 @@ import {
   parseChannels,
   readChannels
 } from "../program/library/channels.mjs";
+import { scanCatalogue } from "../program/library/catalogue.mjs";
+
+function syntheticMp3({ frames = 6 } = {}) {
+  const frame = Buffer.alloc(Math.floor((144 * 128000) / 44100));
+  Buffer.from([0xff, 0xfb, 0x90, 0x00]).copy(frame, 0);
+  return Buffer.concat(Array.from({ length: frames }, () => frame));
+}
 
 const CHANNELS = [
   "# the channels of the station",
@@ -148,4 +155,44 @@ test("a channel says what kind of song it sings", () => {
   assert.equal(channels[0].kind, "song", "the house's ordinary programme");
   assert.equal(channels[1].kind, "christian", "a channel of the Christian programme");
   assert.deepEqual(channels[1].lanes, ["jesus", "christ"]);
+});
+
+test("a channel carries its folder, which is its programme", () => {
+  const channels = parseChannels([
+    "day | ace-step | 128 | - | *",
+    "night | night | 75 | plain hymn | peace"
+  ].join("\n"));
+  const programmes = channelProgrammes({ channels, topics: ["peace"] });
+  assert.equal(programmes[0].folder, "day");
+  assert.equal(programmes[1].folder, "night");
+});
+
+test("a song is in a channel because it is in that channel's folder", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "channel-folder-"));
+  const audio = path.join(root, "audio");
+  await fs.mkdir(path.join(audio, "night"), { recursive: true });
+  await fs.writeFile(path.join(audio, "night", "night-peace.mp3"), syntheticMp3());
+  // A song of another channel is in the catalogue and must stay out of night.
+  await fs.mkdir(path.join(audio, "day"), { recursive: true });
+  await fs.writeFile(path.join(audio, "day", "ace-step-peace.mp3"), syntheticMp3());
+
+  const night = await scanCatalogue({ directory: audio, folder: "night" });
+
+  assert.deepEqual(night.map((track) => track.filename), ["night-peace.mp3"]);
+  assert.equal(night[0].folder, "night");
+  assert.equal(night[0].engine, "night", "the voice is still read off the name");
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("a catalogue not yet sorted into folders still plays", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "flat-catalogue-"));
+  const audio = path.join(root, "audio");
+  await fs.mkdir(audio, { recursive: true });
+  await fs.writeFile(path.join(audio, "ace-step-peace.mp3"), syntheticMp3());
+
+  const tracks = await scanCatalogue({ directory: audio });
+
+  assert.deepEqual(tracks.map((track) => track.filename), ["ace-step-peace.mp3"]);
+  assert.equal(tracks[0].folder, "");
+  await fs.rm(root, { recursive: true, force: true });
 });

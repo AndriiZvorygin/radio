@@ -50,7 +50,11 @@ async function makeStation(root, { lanes = ["dignity", "peace"], published = [] 
     await fs.writeFile(path.join(radio, "lyrics", `song-${topic}.txt`), "[Verse]\nWe carry the light inside the room\n");
   }
   for (const name of published) {
-    await fs.writeFile(path.join(radio, "audio", name), "audio");
+    // A published song lives in its channel's folder, because the folder is
+    // the channel's programme.
+    const folder = name.startsWith("night-") ? "night" : name.startsWith("christian-") ? "christian" : "day";
+    await fs.mkdir(path.join(radio, "audio", folder), { recursive: true });
+    await fs.writeFile(path.join(radio, "audio", folder, name), "audio");
   }
   return radio;
 }
@@ -161,14 +165,14 @@ test("the producer makes the song the catalogue is missing and publishes it", as
   assert.deepEqual(published, ["ace-step-peace.mp3"], "the lane is filled before the next one starts");
   assert.equal(summary.songs[0].status, "published");
   assert.equal(summary.songs[0].tempoBpm, 128, "the pace of the song is measured, not hoped for");
-  const written = await fs.readFile(path.join(radio, "audio", "ace-step-peace.mp3"));
+  const written = await fs.readFile(path.join(radio, "audio", "day", "ace-step-peace.mp3"));
   assert.ok(written.includes(syntheticMp3()), "the audio that was rendered is what plays");
   const tags = readId3Tags(written);
   assert.equal(tags.title, "We Carry the Light", "the song carries the name the house gave it");
   assert.equal(tags.artist, "Zvorygin Radio", "the song is by the house");
   assert.equal(tags.album, "Zvorygin Radio");
   assert.match(tags.date, /^\d{4}-\d{2}-\d{2}$/u, "the song carries the day it was made");
-  const leftovers = (await fs.readdir(path.join(radio, "audio"))).filter((name) => name.endsWith(".part"));
+  const leftovers = (await fs.readdir(path.join(radio, "audio", "day"))).filter((name) => name.endsWith(".part"));
   assert.deepEqual(leftovers, [], "a half written song was left behind");
 });
 
@@ -456,6 +460,30 @@ test("the producer writes only the hymn when the radio already has the card", as
   await fs.rm(root, { recursive: true, force: true });
 });
 
+test("a Christian lane is always written by the Christian step", async () => {
+  // The Christian step writes its own sheet, named for the song. The day hymn
+  // cannot: it does not know that name, so it writes the day sheet and the
+  // Christian song is then chosen from a file the Christian standard never
+  // touched. A lane with a card must not fall back to the day hymn.
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "yiniana-producer-"));
+  const radio = await makeStation(root, { lanes: ["jesus"] });
+  const teachingPath = path.join(radio, "lyrics", "teaching-jesus.txt");
+  await fs.writeFile(teachingPath, "SEED CONCEPT\nJesus is the teacher.\n\nCARDINAL TRAINING SENTENCE\nFollow him.\n");
+
+  assert.equal(
+    await chooseSheetExample({ teachingPath, cardDepth: "radio", christian: true }),
+    SHEET_EXAMPLES.christian,
+    "the Christian step writes the Christian sheet"
+  );
+  assert.equal(
+    await chooseSheetExample({ teachingPath: path.join(radio, "lyrics", "teaching-none.txt"), cardDepth: "radio", christian: true }),
+    SHEET_EXAMPLES.christian,
+    "a lane without a card still uses the Christian step"
+  );
+
+  await fs.rm(root, { recursive: true, force: true });
+});
+
 test("the house names a song once, beside its sheet", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "yiniana-producer-"));
   const radio = await makeStation(root, { lanes: ["dignity"] });
@@ -661,7 +689,8 @@ test("a full catalogue still makes a song, from fresh research", async () => {
 test("a rebuild keeps the song it replaces", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "yiniana-producer-"));
   const radio = await makeStation(root, { lanes: ["dignity"], published: ["ace-step-dignity.mp3"] });
-  await fs.writeFile(path.join(radio, "audio", "ace-step-dignity.mp3"), syntheticMp3(), "utf8");
+  await fs.mkdir(path.join(radio, "audio", "day"), { recursive: true });
+  await fs.writeFile(path.join(radio, "audio", "day", "ace-step-dignity.mp3"), syntheticMp3(), "utf8");
 
   const summary = await produce({
     repoRoot: root,
@@ -821,7 +850,8 @@ test("a rebuild of a night lane researches the words instead of copying the old 
   const voicePath = path.join(radio, "lyrics", "song-night-peace.txt");
   await fs.writeFile(sheetPath, "[Verse]\nThe old words of the lane\n", "utf8");
   await fs.writeFile(voicePath, "[Verse]\nThe old words of the lane\n", "utf8");
-  await fs.writeFile(path.join(radio, "audio", "night-peace.mp3"), syntheticMp3());
+  await fs.mkdir(path.join(radio, "audio", "night"), { recursive: true });
+  await fs.writeFile(path.join(radio, "audio", "night", "night-peace.mp3"), syntheticMp3());
 
   const research = [];
   await produce({

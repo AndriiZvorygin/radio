@@ -202,6 +202,9 @@ export async function scoreRender({
  * render is written beside the catalogue first and then renamed into place.
  */
 export async function publishSong({ sourcePath, catalogueDirectory, filename }) {
+  // The folder is made first: a channel's songs live in the folder named for
+  // the channel, and the station reads the folder as that channel's programme.
+  await fs.mkdir(catalogueDirectory, { recursive: true });
   const target = path.join(catalogueDirectory, filename);
   const staging = `${target}.part`;
   await fs.copyFile(sourcePath, staging);
@@ -467,7 +470,12 @@ export const SHEET_EXAMPLES = {
 
 export async function chooseSheetExample({ teachingPath, cardDepth = DEFAULT_CARD_DEPTH, christian = false } = {}) {
   const card = await readCardIfItMatches(teachingPath, cardDepth);
-  if (card && christian) return SHEET_EXAMPLES.christian;
+  // A Christian song is written by the Christian step whether or not the lane
+  // already has a card: the step writes its own card-based sheet, and the day
+  // hymn cannot write the Christian sheet because it does not know the sheet's
+  // name. Falling back to the day hymn here put the day words in the Christian
+  // sheet and lost the Christian standard entirely.
+  if (christian) return SHEET_EXAMPLES.christian;
   return card ? SHEET_EXAMPLES.hymn : SHEET_EXAMPLES.chain;
 }
 
@@ -499,7 +507,11 @@ async function ensureSheet({ repoRoot, topic, radioDirectory, engine = "", own =
   // be written again — so taking it first would put the OLD words back and skip
   // the research entirely. The rebuild writes the lane's words and takes them
   // into the voice at the end, with every other sheet.
-  if (own && !rebuild) {
+  //
+  // The Christian programme is not a voice of the same words: its songs must
+  // say whose song they are, so its words are written fresh rather than copied
+  // from the day song of the lane.
+  if (own && !rebuild && String(kind ?? "").toLowerCase() !== "christian") {
     const lanePath = wordPathsFor({ lyricsDirectory, topic }).sheetPath;
     try {
       await fs.access(lanePath);
@@ -511,7 +523,8 @@ async function ensureSheet({ repoRoot, topic, radioDirectory, engine = "", own =
     }
   }
   const teachingPath = path.join(lyricsDirectory, `teaching-${topic}.txt`);
-  const example = await chooseSheetExample({ teachingPath, cardDepth, christian: String(kind ?? "").toLowerCase() === "christian" });
+  const isChristian = String(kind ?? "").toLowerCase() === "christian";
+  const example = await chooseSheetExample({ teachingPath, cardDepth, christian: isChristian });
   // The song step writes the sheet from a card. A rebuild must not reuse the
   // card: it read a different subset of the corpus, and the card has to
   // describe that reading.
@@ -528,18 +541,38 @@ async function ensureSheet({ repoRoot, topic, radioDirectory, engine = "", own =
   }
   // The song step runs either way: it is what writes the sheet the render
   // sings, and the card is already on disk by the time it runs.
+  //
+  // The sheet is named for the song's own voice, never for the lane alone. A
+  // Christian song and the day song of the same lane are two different songs
+  // with two different sets of words, so they cannot share one file: the
+  // Christian step is told the exact stem to write (`song-christian-<topic>`),
+  // and the day song of that lane is left untouched.
+  const sheetStem = path.basename(words.sheetPath, ".txt");
+  const sheetArgs = ["ob", "text", topic, "to", "name", "topic", "ya", "ob", "text", radioDirectory, "to", "name", "radio_dir"];
+  if (isChristian) {
+    sheetArgs.push("ya", "ob", "text", sheetStem, "to", "name", "song_name");
+  }
   await run(process.execPath, [
     path.join(PYASH_ROOT, "command", "run_pya_program.mjs"),
     example,
-    "ob", "text", topic, "to", "name", "topic", "ya",
-    "ob", "text", radioDirectory, "to", "name", "radio_dir"
+    ...sheetArgs
   ], { cwd: repoRoot, label: "song sheet" });
   // The song step writes the lane's sheet. A channel with a voice of its own
-  // sings its own copy, so the words are taken into that voice now.
+  // sings its own copy, so the words are taken into that voice now — unless
+  // the step was told to write that voice's sheet itself, which the Christian
+  // step is.
   if (own) {
-    const lanePath = wordPathsFor({ lyricsDirectory, topic }).sheetPath;
-    await keepFile({ from: lanePath, to: words.sheetPath });
-    log(`took the new words of ${topic} into the voice of ${engine}`);
+    let written = true;
+    try {
+      await fs.access(words.sheetPath);
+    } catch {
+      written = false;
+    }
+    if (!written) {
+      const lanePath = wordPathsFor({ lyricsDirectory, topic }).sheetPath;
+      await keepFile({ from: lanePath, to: words.sheetPath });
+      log(`took the new words of ${topic} into the voice of ${engine}`);
+    }
   }
   await fs.access(words.sheetPath);
   return words.sheetPath;
@@ -590,8 +623,31 @@ export async function produce({
   // takes the house's own programme first, and the night programme after it.
   const wanted = String(channel ?? "").trim();
   const chosen = wanted ? channels.filter((entry) => entry.name === wanted) : channels;
-  const listPublished = async () => (await fs.readdir(catalogue))
-    .filter((name) => name.toLowerCase().endsWith(".mp3"));
+  // A channel's songs live in the folder named for the channel, and a song is
+  // published there. A channel without a folder publishes into the catalogue
+  // root, which is where a station that has not been sorted yet reads.
+  const folderFor = (name) => path.join(catalogue, String(name ?? "").trim() || "");
+  const listPublished = async () => {
+    const names = [];
+    for (const channel of chosen) {
+      const directory = folderFor(channel.name);
+      try {
+        const entries = await fs.readdir(directory);
+        names.push(...entries.filter((name) => name.toLowerCase().endsWith(".mp3")));
+      } catch {
+        // the channel has no folder yet
+      }
+    }
+    if (!chosen.length) {
+      try {
+        const entries = await fs.readdir(catalogue);
+        names.push(...entries.filter((name) => name.toLowerCase().endsWith(".mp3")));
+      } catch {
+        // no catalogue yet
+      }
+    }
+    return [...new Set(names)];
+  };
   let published = await listPublished();
   const summary = {
     lanes: lanes.length,
@@ -812,19 +868,22 @@ export async function produce({
         continue;
       }
       const sourcePath = path.join(repoRoot, "artifacts", "radio-producer", `${item.engine}-${item.topic}-${winner.seed}.mp3`);
+      // The song is published into its channel's folder, because that folder
+      // is the channel's programme.
+      const channelDirectory = folderFor(item.channel);
       // A rebuild replaces a song a listener could hear, so the song it
       // replaces is kept before the new one takes its place.
       let previous = "";
       if (item.rebuild) {
         previous = await keepPreviousSong({
-          targetPath: path.join(catalogue, item.filename),
+          targetPath: path.join(channelDirectory, item.filename),
           keepDirectory: path.join(radio, "experiments", "replaced")
         });
         if (previous) log(`kept the song ${path.basename(previous)} that this rebuild replaces`);
       }
       const target = await publish({
         sourcePath,
-        catalogueDirectory: catalogue,
+        catalogueDirectory: channelDirectory,
         filename: item.filename
       });
       // The words the house heard are kept with the song, so a listener can
