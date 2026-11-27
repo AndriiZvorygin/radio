@@ -25,7 +25,7 @@
 # would change under a listener whenever a workflow is edited, and the base
 # style the songs vary within would not be visible in this file at all. This is
 # the same caption the workflow carries, with the tempo left to the channel.
-day | ace-step | 128 | electronic symphony, electroclash techno, D minor, mature adult European female vocals, mid-30s voice, low monotone speech-singing verses, warm low-mid timbre, indie pop attitude, crisp mid-range sung chorus, orchestral strings, epic brass stabs, cinematic builds, choir pads, heartbeat rhythm, lub-dub double-kick pulse, deep sub kick, acid bassline, supersaw stabs, instant opening chorus, key change into final chorus | *
+day | ace-step | 128 | electronic symphony, electroclash techno, mature adult European female vocals, mid-30s voice, low monotone speech-singing verses, warm low-mid timbre, indie pop attitude, crisp mid-range sung chorus, orchestral strings, epic brass stabs, cinematic builds, choir pads, heartbeat rhythm, lub-dub double-kick pulse, deep sub kick, acid bassline, supersaw stabs, instant opening chorus, key change into final chorus | *
 
 # The night programme: slow, calm, and sung like a hymn.
 #
@@ -40,7 +40,7 @@ day | ace-step | 128 | electronic symphony, electroclash techno, D minor, mature
 # song is as long as its words take to sing, so a dense sheet forced into a
 # slow channel is a song that rushes: those renders were moved to the day
 # programme, where their density is the pace the channel already keeps.
-night | night | 75 | plain Mennonite hymn, D minor, mature adult female vocals, warm alto lead with soft male response, unhurried speech-singing verses, clear dry vocals, congregational call and response, gentle fingerpicked acoustic guitar, upright piano, warm cello, harmonium pad, brushed snare, no drum kit, wide natural room reverb, sparse arrangement, lines taken breath by breath, chorus joined by a quiet congregation | god-remembers, silence, prayer, grace, meditation, hardest-chapters
+night | night | 75 | plain Mennonite hymn, mature adult female vocals, warm alto lead with soft male response, unhurried speech-singing verses, clear dry vocals, congregational call and response, gentle fingerpicked acoustic guitar, upright piano, warm cello, harmonium pad, brushed snare, no drum kit, wide natural room reverb, sparse arrangement, lines taken breath by breath, chorus joined by a quiet congregation | god-remembers, silence, prayer, grace, meditation, hardest-chapters
 
 # The Christian programme: the same teaching lanes, sung as Christian songs.
 # Every song names Jesus, Christ or God, or carries a scripture reference, and
@@ -58,4 +58,4 @@ night | night | 75 | plain Mennonite hymn, D minor, mature adult female vocals, 
 # 324 at 96 bpm and 405 at 120. Below about 104 bpm the bridge has to be cut to
 # make the words fit, so the song loses the standard shape. 108 keeps the bridge
 # and still sings like worship rather than like a day song.
-christian | christian | 108 | contemporary worship hymn, D major, mature adult female vocals, warm alto lead with gentle congregation response, earnest speech-singing verses, clear devotional vocals, close-harmony choir in the chorus, felt piano, strummed acoustic guitar, swelling string pad, soft bass, restrained live drums, organ pad, wide spacious reverb, building from sparse verse to full chorus, lingering final chorus | * | christian
+christian | christian | 108 | contemporary worship hymn, mature adult female vocals, warm alto lead with gentle congregation response, earnest speech-singing verses, clear devotional vocals, close-harmony choir in the chorus, felt piano, strummed acoustic guitar, swelling string pad, soft bass, restrained live drums, organ pad, wide spacious reverb, building from sparse verse to full chorus, lingering final chorus | * | christian
