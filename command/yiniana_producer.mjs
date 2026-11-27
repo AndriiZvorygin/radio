@@ -17,7 +17,7 @@ import { resolveConfigBool, resolveConfigMap, resolveConfigMapNum, resolveConfig
 import { channelLanes, channelProgrammes, parseChannels, readChannels } from "../program/library/channels.mjs";
 import { countSheetWords, lyricCapacity, sheetFits, songLength } from "../program/library/length.mjs";
 import { shortenSheet } from "../program/library/shape.mjs";
-import { combineStyle, styleRequest } from "../program/library/style.mjs";
+import { combineStyle, splitKey, styleRequest } from "../program/library/style.mjs";
 import { baseStyleFor } from "../program/library/workflow_style.mjs";
 import { parseLanes } from "../program/library/rotation.mjs";
 import { channelForLane, pickRebuildLane } from "../program/library/balance.mjs";
@@ -435,6 +435,7 @@ async function renderSeed({
   duration,
   bpm = 0,
   style = "",
+  key = "",
   outputPath,
   comfyHost,
   housekeeperUrl
@@ -442,6 +443,8 @@ async function renderSeed({
   await fs.mkdir(path.dirname(outputPath), { recursive: true });
   const options = { seed, maxDuration: duration };
   if (Number(bpm) > 0) options.bpm = Number(bpm);
+  // The key is the encoder's own field. Left empty, the workflow keeps its own.
+  if (String(key ?? "").trim()) options.keyscale = String(key).trim();
   await run(process.execPath, [
     path.join(PYASH_ROOT, "command", "music_comfyui_runner.mjs"),
     "--lyrics", lyrics,
@@ -784,6 +787,9 @@ export async function produce({
       // channel's base style and answers with the style for this song; the base
       // style is where it starts, not what it may not leave.
       let style = item.style;
+      // The key the song is sung in. The channel's base style no longer names
+      // one, so it is the mind's choice, and "" leaves the workflow's own key.
+      let key = "";
       // The voice a song starts from, whether the channel named it or the
       // workflow carries it.
       let baseStyle = item.style;
@@ -811,13 +817,20 @@ export async function produce({
           log
         });
         if (chosen && String(chosen).trim()) {
-          style = String(chosen).trim();
+          // The caption may end with the key the mind chose. The key is the
+          // encoder's own field, not a caption tag, so it is lifted out of the
+          // caption and handed to the render separately.
+          const split = splitKey(String(chosen).trim());
+          style = split.caption || baseStyle;
+          key = split.key;
           log(`the style of ${item.topic} is its own: ${style}`);
+          if (key) log(`the key of ${item.topic} is ${key}`);
         } else {
           log(`the style of ${item.topic} stays the base style of ${item.channel}`);
         }
       }
       record.style = style;
+      record.key = key;
       record.styleIsBase = style === baseStyle;
       for (let attempt = 0; attempt < Math.max(1, seeds); attempt += 1) {
         const seed = pickSeed();
@@ -832,6 +845,7 @@ export async function produce({
           duration,
           bpm: item.bpm,
           style,
+          key,
           outputPath: renderPath,
           comfyHost,
           housekeeperUrl
