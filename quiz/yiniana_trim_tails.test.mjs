@@ -11,6 +11,7 @@ import {
   DEFAULT_DEAD_SECONDS,
   DEFAULT_RING_OUT_SECONDS,
   MINIMUM_SONG_SECONDS,
+  headPoint,
   lastAliveSecond,
   trimPoint
 } from "../command/yiniana_trim_tails.mjs";
@@ -61,4 +62,28 @@ test("a cut that would leave a fragment is refused", () => {
 
 test("a song with no duration is never cut", () => {
   assert.equal(trimPoint({ durationSeconds: 0, lastAlive: 0 }).cut, false);
+});
+
+test("a song's head is cut only for silence, never for quiet", () => {
+  // An intro is quiet music, not a fault. Only a head that is actually silent
+  // is removed, and it is measured absolutely rather than against the song.
+  const quietIntro = [-40, -38, -35, -30, -25, -20];
+  assert.equal(headPoint({ durationSeconds: 200, silentSeconds: quietIntro }).cut, false,
+    "a quiet intro is still music");
+  const silentHead = [-70, -68, -66, -20, -18, -16];
+  const point = headPoint({ durationSeconds: 200, silentSeconds: silentHead });
+  assert.equal(point.cut, true);
+  assert.equal(point.silent, 3);
+  assert.equal(point.keepFrom, 2.5, "a little silence is kept as the lead-in");
+});
+
+test("a fraction of a second of silence is the player, not the song", () => {
+  assert.equal(headPoint({ durationSeconds: 200, silentSeconds: [-70, -20, -18] }).cut, false);
+});
+
+test("a silent head is never cut past the whole song", () => {
+  const silentSeconds = Array(190).fill(-70);
+  const point = headPoint({ durationSeconds: 200, silentSeconds });
+  assert.equal(point.cut, false);
+  assert.equal(point.reason, "too short to cut");
 });

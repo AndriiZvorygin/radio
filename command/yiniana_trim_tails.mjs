@@ -37,6 +37,9 @@ export const DEFAULT_RING_OUT_SECONDS = 2.5;
 // The shortest a song may become. A cut that would leave less than this is a
 // mistake in the detector, not a long tail.
 export const MINIMUM_SONG_SECONDS = 60;
+// A head below this level is silence rather than a quiet intro. Absolute, not
+// relative: an intro is music at low volume and must survive.
+export const DEFAULT_SILENCE_DB = -45;
 
 /**
  * The energy of a band, once a second.
@@ -112,6 +115,34 @@ export function trimPoint({ durationSeconds = 0, lastAlive = 0, deadSeconds = DE
   return { cut: true, dead, keepSeconds: Number(keep.toFixed(2)) };
 }
 
+/**
+ * Where a song should begin.
+ *
+ * A song's head is not the same problem as its tail. A tail can be a drone —
+ * the band still holding a chord — and a listener walks away from it. A head is
+ * almost always an intro: quiet, but music, and cutting it would cut the song's
+ * opening. The only head worth removing is one that is actually silent, which a
+ * render sometimes leaves in front of the first note.
+ *
+ * So this cuts silence only, measured in absolute level rather than against the
+ * song's own: a quiet intro is still sound, and stays.
+ */
+export function headPoint({ durationSeconds = 0, silentSeconds = [], silenceDb = -45, keepSeconds = 0.5, minimumSeconds = MINIMUM_SONG_SECONDS } = {}) {
+  const duration = Number(durationSeconds) || 0;
+  if (!duration || !silentSeconds.length) return { cut: false, keepFrom: 0, silent: 0 };
+  let silent = 0;
+  for (const level of silentSeconds) {
+    if (Number(level) >= silenceDb) break;
+    silent += 1;
+  }
+  // A fraction of a second at the front is the player, not the song.
+  if (silent < 2) return { cut: false, keepFrom: 0, silent };
+  const from = Math.max(0, silent - Number(keepSeconds || 0));
+  // A cut that would leave almost nothing is a mistake in the detector.
+  if (duration - from < minimumSeconds) return { cut: false, keepFrom: 0, silent, reason: "too short to cut" };
+  return { cut: true, keepFrom: Number(from.toFixed(2)), silent };
+}
+
 function run(command, args, { cwd = process.cwd() } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd });
@@ -130,26 +161,41 @@ function run(command, args, { cwd = process.cwd() } = {}) {
  * that share its title. So the tag is read before the cut and written back
  * afterwards, and the audio is only ever shortened.
  */
-export async function clipTo(targetPath, seconds) {
+export async function silentHeadSeconds(file, { sampleRate = 16000 } = {}) {
+  const samples = await readSamples(file, sampleRate);
+  const perSecond = sampleRate;
+  const out = [];
+  for (let start = 0; start < samples.length; start += perSecond) {
+    const end = Math.min(samples.length, start + perSecond);
+    let sum = 0;
+    for (let index = start; index < end; index += 1) {
+      const value = samples[index];
+      sum += value * value;
+    }
+    const rms = Math.sqrt(sum / Math.max(1, end - start));
+    out.push(20 * Math.log10(Math.max(rms, 1e-9)));
+  }
+  return out;
+}
+
+/** Write a song between `startSeconds` and `keepSeconds`, keeping its tags. */
+export async function clipSong({ targetPath, startSeconds = 0, keepSeconds = 0 } = {}) {
   const part = `${targetPath}.part`;
-  // The part file carries a `.part` suffix, which is not a container ffmpeg can
-  // guess, so the format is named outright.
   const format = path.extname(targetPath).replace(/^\./u, "").toLowerCase() || "mp3";
   const before = await readSongTags({ filePath: targetPath }).catch(() => ({}));
-  await run("ffmpeg", [
-    "-y", "-v", "error",
-    "-i", targetPath,
-    "-t", String(seconds),
-    "-c", "copy",
-    "-map", "0:a",
-    "-map_metadata", "0",
-    "-id3v2_version", "3",
-    "-f", format,
-    part
-  ]);
+  const args = ["-y", "-v", "error"];
+  // Seeking before the input is fast and lands on a frame; trimming after it is
+  // exact but decodes from the front.
+  if (startSeconds > 0) args.push("-ss", String(startSeconds));
+  args.push("-i", targetPath);
+  if (keepSeconds > 0) args.push("-t", String(Math.max(0, keepSeconds - startSeconds)));
+  // The audio is copied; the tag is written back by hand below. ffmpeg's own
+  // metadata mapping silently drops the comment frame and rewrites the day
+  // frame into a year, so it is not asked to carry the tag at all.
+  args.push("-c", "copy", "-map", "0:a", "-id3v2_version", "3", "-f", format, part);
+  await run("ffmpeg", args);
   await fs.rename(part, targetPath);
-  // The tag is put back exactly as it was, day and all.
-  if (before.title || before.date) {
+  if (before.title || before.date || before.comment || before.genre) {
     await stampSong({
       targetPath,
       tags: {
@@ -165,6 +211,11 @@ export async function clipTo(targetPath, seconds) {
   }
 }
 
+/** Write a song that ends at `seconds`, keeping its tags. */
+export async function clipTo(targetPath, seconds) {
+  return clipSong({ targetPath, startSeconds: 0, keepSeconds: seconds });
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const dryRun = args.includes("--dry-run");
@@ -175,6 +226,7 @@ async function main() {
   const catalogue = process.env.PYA_RADIO_CATALOGUE || DEFAULT_CATALOGUE;
   const deadSeconds = Number(value("--tail", DEFAULT_DEAD_SECONDS));
   const ringOut = Number(value("--ring-out", DEFAULT_RING_OUT_SECONDS));
+  const silenceDb = Number(value("--silence-db", DEFAULT_SILENCE_DB));
   const folders = String(value("--folder", "")).split(",").map((entry) => entry.trim()).filter(Boolean);
   const limit = Number(value("--limit", 0));
 
@@ -195,26 +247,37 @@ async function main() {
     const buffer = await fs.readFile(file);
     const media = measureMp3Buffer(buffer);
     if (!media.frames) continue;
+    scanned += 1;
     const vocal = await bandEnergy(file, { low: 200, high: 3500 });
     const low = await bandEnergy(file, { low: 30, high: 200 });
     const lastAlive = lastAliveSecond({ vocal, low });
-    const point = trimPoint({
+    const tail = trimPoint({
       durationSeconds: media.durationSeconds,
       lastAlive,
       deadSeconds,
       ringOutSeconds: ringOut
     });
-    scanned += 1;
-    if (!point.cut) continue;
+    const head = headPoint({
+      durationSeconds: media.durationSeconds,
+      silentSeconds: await silentHeadSeconds(file),
+      silenceDb
+    });
+    if (!tail.cut && !head.cut) continue;
     const rel = path.relative(root, file);
+    const end = tail.cut ? tail.keepSeconds : media.durationSeconds;
+    const start = head.cut ? head.keepFrom : 0;
+    const summary = [
+      tail.cut ? `dead tail ${tail.dead}s` : "",
+      head.cut ? `silent head ${head.silent}s` : ""
+    ].filter(Boolean).join(", ");
     if (dryRun) {
-      process.stdout.write(`would clip ${rel}: ${media.durationSeconds}s -> ${point.keepSeconds}s (dead ${point.dead}s)\n`);
+      process.stdout.write(`would clip ${rel}: ${media.durationSeconds}s -> ${start}-${end}s (${summary})\n`);
       cut += 1;
       continue;
     }
-    await clipTo(file, point.keepSeconds);
+    await clipSong({ targetPath: file, startSeconds: start, keepSeconds: end });
     cut += 1;
-    process.stdout.write(`clipped ${rel}: ${media.durationSeconds}s -> ${point.keepSeconds}s (dead ${point.dead}s)\n`);
+    process.stdout.write(`clipped ${rel}: ${media.durationSeconds}s -> ${start}-${end}s (${summary})\n`);
   }
   process.stdout.write(`trim: scanned ${scanned}, ${dryRun ? "would clip" : "clipped"} ${cut}\n`);
 }
