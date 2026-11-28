@@ -31,6 +31,10 @@ mp3 in this tree.
 | makes songs the catalogue is missing | `command/yiniana_producer.mjs` |
 | lyrics steps 1–2: excerpts and the learn card | `command/yiniana_lyrics_chain.mjs` |
 | lyric step 3: the hymn ceremony | `module/hymn_manuscript.pya`, run by `examples/yiniana-radio-hymn.pya` |
+| trims a dead tail or a silent head | `command/yiniana_trim_tails.mjs` |
+| what makes two songs one song: words and titles | `program/library/lyrics_identity.mjs` |
+| gives a title back to the song it belongs to | `command/yiniana_retitle_catalogue.mjs` |
+| one song's style and key, from its own words | `module/radio_song_style.pya`, `program/library/style.mjs` |
 | hears songs, keeps the words with times | `command/yiniana_transcribe_catalogue.mjs` |
 | brings old songs into the rotation | `command/yiniana_song_import.mjs` |
 | writes the tags a player reads | `command/yiniana_tag_catalogue.mjs` |
@@ -44,16 +48,25 @@ mp3 in this tree.
 The commands are thin: they wire the ceremonies in `module/` to files, config
 and the GPU. The logic that matters lives in `program/library/`.
 
+**Before touching the produce path, read `documentation/flows.md`.** It is the
+short version of how a lane becomes a song and how a song reaches a listener,
+in order, with the traps that have actually bitten someone.
+
 **Two folders are called `radio/`, and they are not the same thing:**
 
 | Folder | Tracked here? | What it holds |
 | --- | --- | --- |
 | `radio/` (in this repo) | yes | the curated config: lanes, rotation, channels, imports |
-| `$RADIO/` (`$PYA_RADIO_CATALOGUE/..`) | no, runtime | `audio/` the mp3s, `lyrics/` the sheets and words |
+| `$RADIO/` (`$PYA_RADIO_CATALOGUE/..`) | no, runtime | `audio/{day,night,christian}/` the mp3s, `lyrics/` the sheets and words |
 
 `$RADIO` is `/home/htaf/pyac/pyash/radio` on this machine. If a command seems
 to find no songs, the first thing to check is `PYA_RADIO_CATALOGUE` — a wrong
 value scans an empty folder and reports zero songs rather than an error.
+
+**The channel folder is the programme.** `audio/night/` is every song the night
+channel plays, and a song joins that channel by being moved into that folder.
+Removing a song from `rotation.txt` does not stop it playing; moving the file
+does.
 
 ---
 
@@ -314,8 +327,8 @@ From pyash's `AGENTS.md`, plus what is specific here:
   sentence and its last word becomes the mood. Use quoted `text` facts.
 - **One verb family per file**; ESM, 2-space indent, trailing semicolons,
   double quotes, camelCase.
-- **A quiz for every new code path**, happy and guard. The house has 205 tests
-  across 21 files and the whole suite runs in about 10 seconds, so there is no
+- **A quiz for every new code path**, happy and guard. The house has 346 tests
+  across 33 files and the whole suite runs in about 15 seconds, so there is no
   excuse for skipping it.
 - **Do not loosen the alignment gate.** The 0.350 document-anchor coverage in
   `command/lyrics_to_srt_from_timing.mjs` (pyash) protects the karaoke videos.
@@ -328,16 +341,67 @@ From pyash's `AGENTS.md`, plus what is specific here:
 
 ## 6. Changing things: the usual jobs
 
-**Add a lane.** Add the word to `radio/topics.txt`. The producer picks it up on
-the next run. For a slow channel, also add it to the night line of
+**Add a lane.** Add the word to `radio/topics.txt`, in the section that matches
+it. **Check the corpus supports it first** — `grep -rli "<word>"
+/home/htaf/channelingtxt | wc -l` should be 40 or more sessions. Below that the
+lane runs dry and its rebuilds keep circling the same small pool. Say the count
+in the commit; `delusion` sits exactly on the floor at 40 for the whole word
+family. For a slow channel, also add it to the night line of
 `radio/channels.txt`.
 
-**Add a channel.** Add a line to `radio/channels.txt`. The engine is the voice:
-its songs are `<engine>-<topic>.mp3` and carry their own sheet.
+**Add a channel.** Add a line to `radio/channels.txt`. The engine is the voice
+*and* the folder: its songs are `audio/<engine>/<engine>-<topic>.mp3` and carry
+their own source, card, sheet and name (`<kind>-<engine>-<topic>.*`). Add the
+engine to `radio producer engines` and `radio producer durations`.
+**If the engine is new, add it to `ENGINE_PREFIXES` in
+`program/library/catalogue.mjs`** — a missing prefix makes the topic read as the
+rest of the filename and its sheet lookup fails silently.
 
 **Re-render a song.** Delete its file from the catalogue folder (the producer
 treats a missing file as work to do), then run the producer. Prefer moving it
 aside over deleting.
+
+**Retire a song.** Move it out of `audio/<channel>/` into `audio-experiments/`,
+and remove its line from `radio/imports.txt`. The move alone is not enough: the
+importer reads a missing file as work to do and copies it straight back.
+
+**Give a title back to the right song.** `command/yiniana_retitle_catalogue.mjs`
+applies the identity rules to a catalogue that already exists — renaming a song
+whose words differ from the song that owns its title, and writing the voice
+beside a title that is legitimately shared. `--dry-run` first. No re-render.
+
+**Trim a song's ends.** `command/yiniana_trim_tails.mjs`. It runs as part of
+production; use it on a catalogue that predates that. `--dry-run` first,
+`--tail N` to move the dead-tail bar, `--silence-db N` for the head. It writes
+the tag back by hand because ffmpeg's metadata copy loses `COMM` and the day.
+
+**Change how lyrics are written.** `module/hymn_manuscript.pya` — section
+prompts and the check series at the bottom of the file. Every new path needs a
+quiz in `quiz/`.
+
+**Change song length.** `program/library/length.mjs`. Read the ceiling note
+above first.
+
+**Change a channel's voice, pace or style.** One line of `radio/channels.txt`:
+`<name> | <engine> | <bpm> | <style> | <lanes>`. The style is the base every
+song of that channel varies inside; `-` means the workflow's own caption. Do not
+put a key in it — the key is the song's choice.
+
+**Change what a listener sees.** `program/library/song_page_html.mjs` (the page
+and its lyrics block), `program/library/song_page.mjs` (what the page is built
+from), `program/library/ticker.mjs` (which line is now).
+
+**Name a song that only shows its lane.** Run the naming ceremony against the
+sheet, then stamp the tag into the audio — both are what the producer does:
+
+```sh
+node command/run_pya_program.mjs world/house/radio/examples/yiniana-radio-song-name.pya \
+  ob filename "$RADIO/lyrics/song-<topic>.txt" to name sheet ya \
+  ob filename "$RADIO/lyrics/name-<topic>.txt" to name target
+```
+
+then re-run the tagger (`yiniana_tag_catalogue.mjs`) so the mp3 carries the name.
+The station rescans and shows it without a restart.
 
 **Change how lyrics are written.** `module/hymn_manuscript.pya` — section
 prompts and the check series at the bottom of the file. Every new path needs a

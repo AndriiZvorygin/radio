@@ -37,15 +37,26 @@ folded back into pyash, because pyash already owns every step of it.
 
 ## 3. Folder Contract
 
-Everything the chain produces lands in one folder, named by topic:
+Everything the chain produces lands in one folder, named for the song. A channel
+with a voice of its own keeps **its own reading** of the lane, so every artifact
+is scoped by that voice:
 
 ```
-radio/lyrics/source-<topic>.txt     the corpus excerpts
-radio/lyrics/teaching-<topic>.txt   the learnteaching card
-radio/lyrics/song-<topic>.txt       the hymn manuscript
-radio/lyrics/name-<topic>.txt       the name of the song
-radio/audio/<engine>-<topic>.mp3    the rendered song
+radio/lyrics/source-<voice>-<topic>.txt     the corpus excerpts
+radio/lyrics/teaching-<voice>-<topic>.txt   the learnteaching card
+radio/lyrics/song-<voice>-<topic>.txt       the hymn manuscript
+radio/lyrics/name-<voice>-<topic>.txt       the name of the song
+radio/audio/<voice>/<voice>-<topic>.mp3     the rendered song
 ```
+
+The **day** channel is not a voice of its own — it is the station itself — so
+its artifacts are unscoped: `song-<topic>.txt`, `name-<topic>.txt`.
+
+`<voice>` is the channel's engine (`night`, `christian`), and it is also the
+name of the folder the song is published into. **The folder is the programme:**
+`radio/audio/night/` is every song the night channel plays, and a song joins
+that channel by being moved into that folder. A channel without a folder falls
+back to the rotation contract.
 
 Topics are single words. `slugifyTopic` throws on anything else, because the
 helper and the `.pya` program build these names independently and must agree.
@@ -62,8 +73,11 @@ radio/imports.txt    the songs the house made before the radio
 
 The engine of a song is the prefix of its name. `ace-step` and `yue2` are the
 music engines, and `az` is Andrii Zvorygin, the house's own voice, for the
-songs the house made before the radio. `night` is the voice of the night
-channel.
+songs the house made before the radio. `night` and `christian` are the voices of
+those channels. `ENGINE_PREFIXES` in `program/library/catalogue.mjs` must list
+every one of them: a prefix that is missing makes the topic read as the whole
+remainder of the name (`christian-forgiveness` instead of `forgiveness`), and
+the sheet lookup then asks for a file that does not exist.
 
 The lanes are the corpus's own vocabulary, chosen by how widely a word is
 spread across the channelings: 1788 files, 34 MB, and every lane is
@@ -71,10 +85,9 @@ supported by material in at least forty separate sessions, so no lane runs
 dry. The order of the lanes is the programme: the heart of the material
 first, the wider edges after.
 
-A song of the house carries its own sheet, named for the song
-(`song-az-god-remembers.txt`), so two songs about the same theme do not fight
-over one file. A song of the rotation carries the sheet of its lane
-(`song-dignity.txt`).
+**Nothing is copied between voices.** The night and christian songs each gather
+their own source, learn their own card and write their own words. The same words
+arriving twice is refused before a render; see §7, *The producer*.
 
 Experiments live beside the contract, never in it:
 
@@ -86,6 +99,11 @@ radio/lyrics-experiments/song-<topic>-<variant>.txt        its sheet
 Both folders are gitignored. They are kept on disk so a render can be listened
 to again, and they are kept out of the rotation so a try does not become the
 programme. See §6, *The rotation contract*.
+
+A song that is retired from the rotation lives there too: it is moved out of
+`audio/<voice>/` so the station stops playing it, and its line is removed from
+`radio/imports.txt` — the importer reads a missing song as work to do, so the
+file alone would be copied straight back.
 
 ## 4. The Lyrics Chain
 
@@ -298,6 +316,59 @@ what plays.
 The runner goes through the GPU Housekeeper first. The direct ComfyUI `/prompt`
 call survives only as a fallback for when no Housekeeper is configured.
 
+### A song in a recording's voice
+
+`audio_ace_step_1_5_sft_voice` sings a new song in the timbre of a recording it
+is given. It is the SFT graph, not the turbo one — `AceStepSFTGenerate` with
+`acestep_v1.5_sft.safetensors` at 50 steps and cfg 7 — and its
+`AceStepSFTLoadReferenceAudio` node feeds `reference_audio` on the generate
+node.
+
+```sh
+node command/music_comfyui_runner.mjs \
+  --lyrics "$(cat radio/lyrics/song-hardest-chapters.txt)" \
+  --style "warm cinematic pop hymn, intimate female vocal, 75 bpm, D minor" \
+  --workflow-name audio_ace_step_1_5_sft_voice \
+  --workflow-root ./music/ \
+  --options-json '{"seed":20261127,"maxDuration":240,"bpm":75}' \
+  --reference /path/to/voice.wav \
+  --output radio/audio/ace-step-hardest-chapters.mp3
+```
+
+`--reference` takes a local recording. ComfyUI only reads files already in its
+own input folder, so the runner uploads the bytes through `/upload/image` and
+hands the loader the name ComfyUI gave them; nobody has to copy a file into the
+container by hand. The workflow itself carries no reference file, and its loader
+starts `enabled: false`, so the graph is reusable and a song that does not ask
+for a voice is not quietly sung in someone else's.
+
+The reference guides the whole acoustic image, not just the singer, and it is
+guidance, not cloning: the extension is clear that this is not an official
+ACE-Step cloning feature. Two knobs are exposed as options for when the default
+is too faint: `referenceGuidance` (default 1) and `referenceTimbreRepeats`
+(default 1). Keep the seed, reference, caption and lyrics fixed when comparing
+settings, and judge by listening.
+
+Measured on the clip the "hardest chapters" song was built from (8 s of clean
+close-mic speech, median f0 232 Hz), one seed, one short sheet, 60 s:
+
+| render | median f0 |
+| --- | --- |
+| no reference | 259 Hz |
+| reference, defaults | 230 Hz |
+| reference, guidance 1.35 and repeats 3 | 278 Hz |
+
+The reference moved the voice, which is the point; the louder setting did not
+monotonically help, so the default is the right place to start. F0 alone is a
+weak measure of a singer and is quoted only as a check that the reference is
+reaching the model at all — the real test is listening.
+
+The song the house keeps from this is not the render's own words: the sheet is
+written, the render is heard, and the words are placed on what was heard. When
+the clip's own sentence is worth keeping, the sheet may carry it, which is how
+`ace-step-hardest-chapters.mp3` came to repeat "you designed your hardest
+chapters in the quiet before birth".
+
 ### One ComfyUI, four surfaces
 
 The draw, say, hear and music surfaces all run on the same ComfyUI container
@@ -323,6 +394,73 @@ a render that was interrupted: the Housekeeper reports an interrupted run as a
 failed job, so the runner recognises that shape of failure and tries again with
 the same seed, which produces the same song. `PYA_COMFYUI_ATTEMPTS` sets how
 many tries are allowed (default 3).
+
+### One style per song, and the voice stays the channel's
+
+A channel keeps **one base style it sings in** (`radio/channels.txt`), and each
+song is allowed to move within it. `module/radio_song_style.pya` asks the mind
+for the tags the song adds; it is told the base is *already applied* and not to
+repeat it.
+
+Why it is asked that way: the mind was once asked for the whole caption and told
+to "keep what makes the station sound like itself", so it copied 4–7 of the 7
+base tags verbatim and appended words a music model cannot read ("imagery of
+sunlight, seeds growing, blooming garden"). Every song of a channel then rendered
+in the same style, because the answer *replaced* the caption rather than varying
+it.
+
+`combineStyle` joins the two:
+
+- the base is guaranteed, even when the mind says nothing useful;
+- a variation tag that repeats the base is dropped;
+- a variation tag that **names a singer** is dropped. The base decides who sings.
+  A Christian channel whose base says "warm alto lead" came back with a man
+  singing, because the mind appended "soft male baritone harmony doubling low"
+  and the render follows the louder instruction. Instruments that merely carry
+  such a word (`bass guitar`, `alto sax`) are kept, and a choir is arrangement,
+  not a lead.
+
+The caption ceiling is 700 characters: a base plus a variation, because the day
+channel's base alone is about 420 and a lower ceiling cut it at a tag boundary.
+
+### The key is the song's, the tempo is the channel's
+
+The key was pinned twice — in the workflow graph (`"keyscale": "D minor"`) and
+again in the channels' base styles — so every song of every channel came back in
+D. It is now the mind's choice: the style answer may end with the key it hears
+in the words ("A minor"), `splitKey` lifts it out of the caption, checks it
+against the keys the encoder accepts, and the render gets it as `keyscale`.
+
+**`auto` is only valid on the SFT encoder.** The turbo node takes only named
+keys and rejects `auto` with `value_not_in_list`, which fails the whole render.
+The turbo graph therefore keeps a real key as its fallback for a run that names
+none.
+
+### The ends of a song
+
+A render is asked for the length its words need, and the model does not always
+use it: the last half-minute can be the band holding a chord with nobody
+singing. `command/yiniana_trim_tails.mjs` cuts that, and the producer calls it
+(`trimSong`) directly after each render.
+
+| end | cut when | bar |
+| --- | --- | --- |
+| tail | neither the vocal band (200–3500 Hz) nor the low band (30–200 Hz) has moved | **12 s** |
+| head | **absolute** silence | below −45 dB |
+
+- **The tail bar is 12 s, not 8.** Eight seconds cut the fade-out of
+  `az-upbeat` — a fade is a song *ending*, not a fault.
+- **A head is almost never dead.** Across this catalogue the longest heads were
+  quiet intros at −30 to −38 dB, i.e. music at low volume. The head is therefore
+  measured absolutely and only silence is removed, with 0.5 s kept as a lead-in.
+- **The tag is written back by hand.** ffmpeg's `-map_metadata` silently drops
+  the `COMM` frame and rewrites `TDRC` into `TYER`, and a song's day is what
+  orders it against other songs sharing its title. Read the tag before the cut,
+  stamp it after.
+- **A render the trimmer cannot read is left as rendered.** The trim is a
+  tidy-up; the render is the thing that matters.
+
+To run it over a catalogue that already exists, `--dry-run` first.
 
 ### The seed is a lottery
 
@@ -486,6 +624,42 @@ playlist and in the now-playing state, so a listener always knows what they are
 hearing. The lane stays the topic either way, so the programme still plays
 the song it contracted to play.
 
+#### A title belongs to the words
+
+The rule is one line: **the same words are one song and keep one title; different
+words are a different song and must not share a title.** Everything in
+`program/library/lyrics_identity.mjs` follows from it.
+
+- **words** — `lyricsFingerprint` is what a listener hears: section marks,
+  capitals, punctuation and line breaks dropped. Two sheets of the same reading
+  are one sheet.
+- **the same song** — `lyricsOverlap` ≥ 0.85 of the shorter sheet. One word does
+  not make a new song.
+- **a repeat** — `findReusedLyrics` refuses a *new* sheet whose words are
+  already on the air. The render is the expensive part, so this happens first.
+- **a taken title** — `findTakenTitle` refuses a title whose current holder
+  sings *different* words. The producer names again, three tries.
+- **a shared title** — when the words really are the same, the title is shared
+  and the **voice** is written beside it: *God Remembers All (night)*. The day
+  programme is the station itself — the reading a listener gets without asking —
+  so it stays bare and the other voices name themselves. `qualifiedTitle` writes
+  it; `unqualifiedTitle` reads it back, and qualifies nothing twice.
+
+`command/yiniana_retitle_catalogue.mjs` applies all of this to a catalogue that
+already exists, without re-rendering: it clusters a shared title by words, keeps
+it for the song made first (the stamp day, then the file's age, then the name so
+the choice is stable), renames the borrowers from their own sheets, and then
+qualifies the ones that genuinely share. `--dry-run` first.
+
+A song with no words cannot take a title from a song that has them — an
+instrumental joins the cluster that has words rather than claiming the title
+alone.
+
+Why the day-first rule: on this catalogue the day songs are stamped
+`2026-11-25` and the christian ones `2026-11-27`, and the christian song had been
+stamped with the day song's name before names were kept per voice. The day song
+wrote the title.
+
 ### The name of a song
 
 A song the house made before the radio existed carries a name the house wrote
@@ -571,14 +745,28 @@ song is never on the air.
 A listener wants to read along with the song. The words are the words of the
 song, as they were written — and the times are the times the house heard them.
 
+**On the song's page the words are a plain block**, the way the sheet writes
+them: section marks, lines, blank lines. Not a heading per line and not
+timecodes. Each line of the internal line list carries a `section`, because that
+is what the ticker needs to follow the song; the page must not read that as "a
+new section starts here", which printed `Verse` before every single line. A
+reader wants the song, not a timeline. The timings are still served — on
+`/lyrics.json` and `/events`, for the ticker.
+
+**The teaching card is shown whole on the page**, rendered as HTML, never
+offered as a download. It is looked up for the song's **voice** first
+(`teaching-christian-delusion.txt`) and only then for the lane: a channel with a
+voice of its own keeps its own reading, and asking only for the lane's card
+found nothing, so the page said a song had no teaching when it had one.
+
 The hear lane is not the words. What it heard is kept with the song — the
-transcript, `radio/lyrics/song-<topic>.srt` — but a word can come out of the
-mouth of the song garbled, and what the machine heard is not what a listener
+transcript, `radio/lyrics/song-<voice>-<topic>.srt` — but a word can come out of
+the mouth of the song garbled, and what the machine heard is not what a listener
 should read. So the house's own alignment does the work: the words of the
 sheet, placed at the times of the transcript. It is the same alignment the
 karaoke subtitles of the music videos use — lyric text with ASR time. The
 aligned words are kept beside the sheet, in
-`radio/lyrics/song-<topic>.aligned.srt`.
+`radio/lyrics/song-<voice>-<topic>.aligned.srt`.
 
 The lane hears the song in phrases of twenty seconds at most
 (`PYA_HEAR_MAX_SEGMENT_SECONDS`), not the thirty seconds whisper writes by
@@ -785,9 +973,32 @@ The station rescans the catalogue every fifteen seconds. A render that lands
 while the station is running joins the rotation without a restart, and a track
 that has gone away is dropped from the rotation.
 
-The lanes file and the rotation file are read again on every scan, so a new
-lane joins the programme as well, without a restart. The only thing that asks
-for a restart is a change to the code itself.
+**A channel with a folder plays that folder.** `audio/christian/` *is* the
+christian programme: `scanCatalogue({ folder })` reads it alone, and the channel
+is not held to the rotation contract at all. A channel without a folder is read
+from the catalogue root and is still governed by the contract. This is why
+moving a song into a channel folder puts it on that channel, and why removing a
+song from `radio/rotation.txt` does **not** stop it playing — the file has to be
+moved out.
+
+The lanes file, the rotation file and the channels file are read again on every
+scan, so a new lane, a new channel, or a song the rotation now allows joins the
+programme as well, without a restart. The only thing that asks for a restart is
+a change to the code itself.
+
+This was not true until the rescan was repaired. The scan re-read the catalogue
+but not the programme: `stationProgrammes` was called once at start-up and its
+contract was reused for the life of the process, so a name added to
+`radio/rotation.txt` was never allowed in. The rescan's own comment claimed the
+rotation was re-read every time, which is what hid the bug. `applyProgrammes`
+now re-reads the programmes on each tick, and a channel that appeared in the
+channels file is brought up as well, because the server reads the channel list
+by reference.
+
+Measured: the rotation entry for `ace-step-hardest-chapters.mp3` was removed and
+the station restarted, which left the playlist at 131 songs without that song.
+The entry was then put back with no restart, and the song was in the playlist
+within one scan.
 
 Measured: a song copied into the catalogue at 10:54:16 was in the playlist at
 10:54:38, and the station's start time never changed.
@@ -939,16 +1150,32 @@ The station plays what has been rendered. The producer is what makes more.
 1. **Pick.** The lanes of every channel, in the order of
    `radio/channels.txt`. For each channel, the lanes it carries that have no
    song in the catalogue yet. The catalogue is the state: a song that already
-   sits in `radio/audio/` is never made again, so a channel fills lane by
-   lane. A channel that sings in a voice of its own makes its song at its own
+   sits in `radio/audio/<channel>/` is never made again, so a channel fills lane
+   by lane. A channel that sings in a voice of its own makes its song at its own
    pace and in its own style, so the night programme is made slow and plain.
 2. **Write.** The sheet for the topic, when the station does not have one yet:
-   the corpus excerpts, the learnteaching card, the hymn manuscript. When the
-   radio already holds the card the topic wants, only the hymn is written from
-   it — the card is the slow part of the chain, so a retry that only lost the
-   hymn costs a minute and not seven. Measured: a lane whose card was already
-   on disk went from "writing the lyrics" to the first render in 1 min 18 s.
-3. **Audition.** The seed is a lottery — the same sheet and graph came back
+   the corpus excerpts, the learnteaching card, the hymn manuscript. **The voice
+   is the scope**, so the christian song of `delusion` gathers
+   `source-christian-delusion.txt` and writes `teaching-christian-delusion.txt`,
+   `song-christian-delusion.txt` — it does not borrow the day song's words. When
+   the card is already on disk it is kept; a rebuild asks for a fresh draw
+   instead, because the card must describe the reading the words came from.
+   Measured: a lane whose card was already on disk went from "writing the
+   lyrics" to the first render in 1 min 18 s.
+3. **Refuse a repeat.** Before anything is sung, the sheet is checked against
+   every song the catalogue already holds. Identical words, or 85% of the same
+   words, are an old song wearing a new filename and are refused rather than
+   rendered. See `program/library/lyrics_identity.mjs`.
+4. **Name.** The song is named before it is sung, into
+   `name-<voice>-<topic>.txt`. A title belongs to the words: a name whose
+   current holder sings *different* words is refused and the song is named again
+   (three tries); the same words may share a title. A song that already has a
+   name keeps it.
+5. **Style and key.** The mind is asked for the tags *this song* adds inside the
+   channel's base style, and for the key it hears in the words. `combineStyle`
+   joins the two, guaranteeing the channel's voice; `splitKey` lifts the key out
+   of the caption and hands it to the encoder. See §5, *One style per song*.
+6. **Audition.** The seed is a lottery — the same sheet and graph came back
    instrumental for one seed and sung for two others. So the producer renders
    `radio producer seeds` seeds and keeps the one that carries the most of the
    words. The whole render is heard: the hear lane says what it hears, and the
@@ -956,17 +1183,17 @@ The station plays what has been rendered. The producer is what makes more.
    answers "(upbeat music)" and recovers nothing. The pace of every render is
    measured too, so the producer says what the song actually is and not only
    what it was asked for.
-4. **Name.** The song is named before it is sung: the house asks the mind for
-   the name of the song in the sheet and keeps the answer beside the sheet, in
-   `radio/lyrics/name-<topic>.txt`. A song that already has a name keeps it,
-   and the name is asked once per song. See §6, *The name of a song*.
-5. **Publish.** The winner is copied into the catalogue and renamed into
-   place, so a half written song is never on the air. The song is stamped
-   with the tags of a song — its name, the house that made it, and the day
-   the render finished — before it is heard. The transcript of the render,
-   the words the house heard, is kept beside the sheet of the song, so a
-   listener can read along with it. The station's own catalogue scan takes
-   the song from there, within the quarter of a minute.
+7. **Trim.** Directly after each render, and *before* it is heard: the dead tail
+   and any silent head are clipped. This order matters — trimming after the
+   hearing would time the words against a longer file than the one on the air.
+   See §5, *The ends of a song*.
+8. **Publish.** The winner is copied into `radio/audio/<channel>/` and renamed
+   into place, so a half written song is never on the air. The song is stamped
+   with the tags of a song — its name, the house that made it, the day the
+   render finished, its lane — before it is heard. The transcript of the render,
+   the words the house heard, is kept beside the sheet of the song, and the words
+   are aligned to it so a listener can read along. The station's own catalogue
+   scan takes the song from there, within the quarter of a minute.
 
 A song whose best seed carries less than `radio producer min recovery` percent
 of the words is not published. The lane stays open, and the next run tries
@@ -1006,11 +1233,11 @@ better spent on the next song than on waiting.
 
 ### The engines
 
-`radio producer engines` says which engines make songs. It holds `ace-step`
-and `night` at the moment: both are the same workflow, and they differ in the
-voice they sing in and in the pace they sing at. The YuE2 renders came back
-instrumental more often, they take three times as long, and the variety the
-rotation needs comes from the lanes, not from the engines. The YuE2 song that
+`radio producer engines` says which engines make songs. It holds `ace-step`,
+`night` and `christian` at the moment: all three are the same workflow, and they
+differ in the voice they sing in and in the pace they sing at. The YuE2 renders
+came back instrumental more often, they take three times as long, and the variety
+the rotation needs comes from the lanes, not from the engines. The YuE2 song that
 is already made stays on the air — it is named in `radio/rotation.txt`, and a
 song the rotation file names is a song the station plays.
 
@@ -1022,6 +1249,29 @@ su name radio producer engines be map def
   su name yue2 ob text "audio_yue2_own_melody" ya
 prah
 ```
+
+### The producer's own settings
+
+`PYA_RADIO_PRODUCER_CHANNEL`, `PYA_RADIO_PRODUCER_SEEDS` and
+`PYA_RADIO_PRODUCER_SONG_COUNT` are environment bindings, so one unit can fill
+one channel without a config edit. That is why two producer units exist:
+`yiniana-radio-producer.service` fills every channel and is stopped, and
+`yiniana-radio-christian.service` fills only the christian programme. **They must
+not both run against the same channel** — the catalogue is their only state, so
+two producers would take the same lane twice.
+
+### The GPU world a mind call joins
+
+A GPU job is a file dropped in a world's holding lane, and only **that world's
+worker** picks it up. `resolveGpuWorldRoot` takes the world from the payload,
+then `PYA_WORLD_ROOT`, then the `world root` fact in `configure/secret.pya`, and
+only then falls back to `./world` beside the current directory.
+
+That last fallback is a trap: a checkout that is not the world the worker serves
+queues into its own folder, where nothing ever runs it. The call does not fail —
+it waits until it times out, which reads from outside as a mind that takes half
+an hour when it answers in seconds. Measured on one 8 KB learn chunk: 5+ minutes
+of waiting with the wrong world, 17.9 s with the right one.
 
 ### The settings
 
@@ -1205,6 +1455,17 @@ Measured on the humility lane, on this machine, with the full teaching card:
 | the audition | 4.3 s | whisper.cpp base over a 60 s window |
 | **a song, end to end** | **about 10 min** | the sum |
 
+**Since each song gathers its own card, every lane-song pays the card.** That
+cost used to be shared: a channel could copy another voice's sheet and skip the
+learn pass, which is what made a night song a re-render of a day one. It is
+gone, and rightly — but a lane is minutes even when the words look familiar.
+
+Measured on a scoped card after the GPU world was fixed: a full
+`--scope christian` learn pass for one lane took **1 min 2 s** (a 22 KB source,
+4 chunks at 8 KB each; one 8 KB chunk measured 17.9 s). Before that fix the same
+pass appeared to take 36+ minutes — it was not slow, it was queuing into a world
+no worker drains. See §7, *The GPU world a mind call joins*.
+
 The audition now hears the whole render, so it costs about 26 s of whisper
 instead of 4.3 s — see the audition window below for why.
 
@@ -1349,3 +1610,10 @@ them there, so a file carries its own name with it.
 - `quiz/learn_filename_pipeline.test.mjs` — the card depth and the examples it runs.
 - `quiz/normalize_learn_card.test.mjs` — the heading spellings, the phrase repair, and the radio hook that is kept whole.
 - `quiz/validate_learn_card.test.mjs` — the full card, the radio card, and the phrase limits of each.
+- `quiz/lyrics_identity.test.mjs` — the fingerprint, the overlap, the reused sheet, the taken title, and the voice that qualifies a shared title.
+- `quiz/yiniana_retitle_catalogue.test.mjs` — who owns a shared title, who is renamed, the silent song that cannot take a title, and the qualification of a shared one.
+- `quiz/yiniana_trim_tails.test.mjs` — the dead tail, the silent head, the fade that is kept, the quiet intro that is not silence, and the fragment that is refused.
+- `quiz/hymn_manuscript_christian.test.mjs` — the Christian hook gate: God, Christ, a scripture reference, and the line that names nobody.
+- `quiz/radio_style.test.mjs` — the caption read out of an answer, `combineStyle`, the singer that is dropped, the key split out, and the base that is kept.
+- `quiz/radio_channels.test.mjs` — the channels, the lanes, the folder that is the programme, and the catalogue that is not yet sorted.
+- `quiz/radio_song_page.test.mjs` — the page's name and address, its structured data, the plain words block, and the card of the voice that wrote the song.
