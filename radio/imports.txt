@@ -42,7 +42,6 @@ az-upbeat.mp3 | /home/htaf/Downloads/ComfyUI_00091_.mp3 | |
 az-balance-love-wisdom.mp3 | /home/htaf/Downloads/dance_festival_ComfyUI_00107_.mp3 | |
 az-mirror-stranger.mp3 | /home/htaf/Downloads/AZ - Lover is Closer.mp3 | | Lover Is Closer
 az-samantha.mp3 | /home/htaf/pyac/pyash/know/input/samantha2026.mp3 | /home/htaf/pyac/pyash/know/input/samantha2026.txt |
-az-open-the-weights.mp3 | /home/htaf/pyac/pyash/know/input/open_the_weights.mp3 | /home/htaf/pyac/pyash/know/input/open_the_weights.txt | Open the Weights
 
 # The night programme: the two hymns the house already sang slow.
 #
