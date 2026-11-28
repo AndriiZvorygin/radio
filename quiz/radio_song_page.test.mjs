@@ -194,3 +194,36 @@ test("a song whose sheet is gone still shows its words", async () => {
   // honest case for the no-words message.
   assert.deepEqual(page.lines, []);
 });
+
+test("a song's page finds the card of the voice that wrote it", async () => {
+  // A channel with a voice of its own keeps its own reading of the lane, so its
+  // card is `teaching-christian-delusion.txt`. Looking only for the lane's card
+  // found nothing, and the page said the song had no teaching when it had one.
+  const fs = await import("node:fs/promises");
+  const path = await import("node:path");
+  const os = await import("node:os");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "card-page-"));
+  const lyrics = path.join(root, "lyrics");
+  await fs.mkdir(lyrics, { recursive: true });
+  await fs.writeFile(path.join(lyrics, "teaching-delusion.txt"), "SEED CONCEPT\nA card of the lane.\n");
+  await fs.writeFile(path.join(lyrics, "teaching-christian-delusion.txt"), "SEED CONCEPT\nA card of the Christian voice.\n");
+
+  const song = await songPageData({
+    track: { filename: "christian-delusion.mp3", title: "T", topic: "delusion", engine: "christian" },
+    lyricsDirectory: lyrics,
+    words: { lines: [], source: "none" }
+  });
+  assert.equal(song.concept, "A card of the Christian voice.", "the voice's own card is read");
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("the whole card is shown, not a link to a file", async () => {
+  const sections = [
+    { heading: "SEED CONCEPT", lines: ["Delusion arises when the mind separates unity."] },
+    { heading: "BRIEF MEMORY PHRASES", lines: ["- All things are one", "- Reality is simple light"] }
+  ];
+  const html = renderSongPage({ song: { title: "T", lyrics: "a line", teaching: sections, slug: "t" } });
+  assert.match(html, /Delusion arises when the mind separates unity/u);
+  assert.match(html, /<li>All things are one<\/li>/u, "a dash list is a list");
+  assert.doesNotMatch(html, /<a[^>]+\.txt/u, "nothing to download");
+});

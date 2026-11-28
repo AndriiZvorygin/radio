@@ -47,6 +47,40 @@ function wordsBlock(song = {}) {
 }
 
 /**
+ * The teaching the song was written from.
+ *
+ * The card is the reading of the lane the song was made out of, and it is the
+ * reason the words say what they say. It is shown here, whole, rather than
+ * linked as a file: a listener who wants to know where the song came from
+ * should not have to download anything.
+ */
+function teachingBlock(song = {}) {
+  const sections = Array.isArray(song.teaching) ? song.teaching : [];
+  if (!sections.length) {
+    if (!song.concept || song.concept === song.sentence) return "";
+    return `<h2>The teaching</h2><p class="concept">${escapeHtml(song.concept)}</p>`;
+  }
+  const parts = ["<h2>The teaching</h2>"];
+  for (const section of sections) {
+    const heading = String(section?.heading ?? "").trim();
+    const lines = Array.isArray(section?.lines) ? section.lines : [];
+    if (!heading) continue;
+    parts.push(`<h3>${escapeHtml(heading)}</h3>`);
+    // A card is written as prose under some headings and as a dash list under
+    // others, so the lines are shown as a list only when they were a list.
+    const isList = lines.every((line) => /^[-*•]\s+/u.test(String(line ?? "").trim()));
+    if (isList && lines.length) {
+      parts.push(`<ul>${lines.map((line) => `<li>${escapeHtml(String(line).trim().replace(/^[-*•]\s+/u, ""))}</li>`).join("")}</ul>`);
+    } else {
+      for (const line of lines) {
+        parts.push(`<p class="concept">${escapeHtml(String(line ?? "").trim())}</p>`);
+      }
+    }
+  }
+  return parts.join("\n  ");
+}
+
+/**
  * The page of one song.
  */
 export function renderSongPage({ song = {}, station = "Zvorygin Radio", siteUrl = "" } = {}) {
@@ -154,9 +188,7 @@ ${canonical ? `<meta property="og:url" content="${escapeHtml(canonical)}">` : ""
     ${rows.map(([name, value]) => `<dt>${escapeHtml(name)}</dt><dd>${escapeHtml(value)}</dd>`).join("\n    ")}
   </dl>` : ""}
   ${song.style ? `<h2>The style it was sung in</h2><p class="style">${escapeHtml(song.style)}</p>` : ""}
-  ${song.concept && song.concept !== song.sentence
-    ? `<h2>The teaching</h2><p class="concept">${escapeHtml(song.concept)}</p>`
-    : ""}
+  ${teachingBlock(song)}
   <footer>
     ${escapeHtml(station)} · a station that sings its teachings<br>
     ${song.date ? `This song was made on ${escapeHtml(song.date)}.` : ""}

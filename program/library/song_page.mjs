@@ -99,7 +99,13 @@ export function lessonFromCard(text) {
   return {
     concept: (find("SEED CONCEPT")?.lines ?? []).join(" ").trim(),
     sentence: (find("CARDINAL TRAINING SENTENCE")?.lines ?? []).join(" ").trim(),
-    headings: sections.map((section) => section.heading)
+    headings: sections.map((section) => section.heading),
+    // The whole card, in the order the house wrote it, so the page can show the
+    // teaching a song was made from rather than two lines of it.
+    sections: sections.map((section) => ({
+      heading: section.heading,
+      lines: [...section.lines]
+    }))
   };
 }
 
@@ -181,10 +187,20 @@ export async function songPageData({
   }
 
   // The teaching behind the song, when the radio still has it.
-  const teachingPath = lyricsDirectory ? path.join(lyricsDirectory, `teaching-${lane}.txt`) : "";
+  //
+  // A channel with a voice of its own keeps its own reading of the lane, so its
+  // card is named for that voice — `teaching-christian-delusion.txt`. Asking
+  // only for the lane's card found nothing, and the page said the song had no
+  // teaching when it had one.
   let card = "";
-  if (teachingPath) {
-    card = await fs.readFile(teachingPath, "utf8").catch(() => "");
+  for (const name of [`teaching-${engine}-${lane}.txt`, `teaching-${lane}.txt`]) {
+    if (!lyricsDirectory) break;
+    try {
+      card = await fs.readFile(path.join(lyricsDirectory, name), "utf8");
+      break;
+    } catch {
+      // try the next one
+    }
   }
   const lesson = lessonFromCard(card);
 
@@ -220,6 +236,8 @@ export async function songPageData({
     concept: lesson.concept,
     sentence: lesson.sentence,
     headings: lesson.headings,
+    // The card the song was written from, when the radio still has it.
+    teaching: lesson.sections ?? [],
     lines,
     // The words exactly as the song sang them, section marks and all: the page
     // shows what the file says, not a reading of it. `lines` is for a caller
