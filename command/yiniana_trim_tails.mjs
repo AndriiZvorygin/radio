@@ -31,7 +31,11 @@ import { readSongTags, stampSong } from "../program/library/tags.mjs";
 
 const DEFAULT_CATALOGUE = "/home/htaf/pyac/pyash/radio/audio";
 // How quiet the end must be, in seconds, before it counts as dead.
-export const DEFAULT_DEAD_SECONDS = 8;
+//
+// A song is allowed to fade out: a fade is the song ending, and cutting it
+// would cut the ending. The bar is set so a fade of a few seconds stays, and
+// only a stretch long enough to be a section of nothing is removed.
+export const DEFAULT_DEAD_SECONDS = 12;
 // How much of the last sound is kept, so a song does not stop mid-chord.
 export const DEFAULT_RING_OUT_SECONDS = 2.5;
 // The shortest a song may become. A cut that would leave less than this is a
@@ -216,6 +220,69 @@ export async function clipTo(targetPath, seconds) {
   return clipSong({ targetPath, startSeconds: 0, keepSeconds: seconds });
 }
 
+/**
+ * Look at one song's two ends and clip whatever has stopped being music.
+ *
+ * This is the one call a caller needs: it measures the tail for a drone and the
+ * head for silence, decides, and clips once. It is used both by the catalogue
+ * command below and by the producer, so a song that has just been rendered is
+ * trimmed before it is ever heard or published — the transcript is then taken
+ * from the audio a listener will actually get.
+ */
+export async function trimSong({
+  targetPath,
+  durationSeconds = 0,
+  deadSeconds = DEFAULT_DEAD_SECONDS,
+  ringOutSeconds = DEFAULT_RING_OUT_SECONDS,
+  silenceDb = DEFAULT_SILENCE_DB,
+  // Measure and decide, but leave the file alone.
+  dryRun = false
+} = {}) {
+  const media = durationSeconds ? { durationSeconds } : measureMp3Buffer(await fs.readFile(targetPath));
+  const duration = Number(media.durationSeconds ?? durationSeconds) || 0;
+  const vocal = await bandEnergy(targetPath, { low: 200, high: 3500 });
+  const low = await bandEnergy(targetPath, { low: 30, high: 200 });
+  const tail = trimPoint({
+    durationSeconds: duration,
+    lastAlive: lastAliveSecond({ vocal, low }),
+    deadSeconds,
+    ringOutSeconds
+  });
+  const head = headPoint({
+    durationSeconds: duration,
+    silentSeconds: await silentHeadSeconds(targetPath),
+    silenceDb
+  });
+  if (!tail.cut && !head.cut) {
+    return { cut: false, durationBefore: duration, durationAfter: duration, head, tail };
+  }
+  const start = head.cut ? head.keepFrom : 0;
+  const end = tail.cut ? tail.keepSeconds : duration;
+  if (dryRun) {
+    return {
+      cut: true,
+      dryRun: true,
+      durationBefore: duration,
+      durationAfter: Number((end - start).toFixed(2)),
+      start,
+      end,
+      head,
+      tail
+    };
+  }
+  await clipSong({ targetPath, startSeconds: start, keepSeconds: end });
+  const after = measureMp3Buffer(await fs.readFile(targetPath));
+  return {
+    cut: true,
+    durationBefore: duration,
+    durationAfter: Number(after.durationSeconds) || end - start,
+    start,
+    end,
+    head,
+    tail
+  };
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const dryRun = args.includes("--dry-run");
@@ -248,21 +315,17 @@ async function main() {
     const media = measureMp3Buffer(buffer);
     if (!media.frames) continue;
     scanned += 1;
-    const vocal = await bandEnergy(file, { low: 200, high: 3500 });
-    const low = await bandEnergy(file, { low: 30, high: 200 });
-    const lastAlive = lastAliveSecond({ vocal, low });
-    const tail = trimPoint({
+    const result = await trimSong({
+      targetPath: file,
       durationSeconds: media.durationSeconds,
-      lastAlive,
       deadSeconds,
-      ringOutSeconds: ringOut
+      ringOutSeconds: ringOut,
+      silenceDb,
+      dryRun
     });
-    const head = headPoint({
-      durationSeconds: media.durationSeconds,
-      silentSeconds: await silentHeadSeconds(file),
-      silenceDb
-    });
-    if (!tail.cut && !head.cut) continue;
+    if (!result.cut) continue;
+    const tail = result.tail;
+    const head = result.head;
     const rel = path.relative(root, file);
     const end = tail.cut ? tail.keepSeconds : media.durationSeconds;
     const start = head.cut ? head.keepFrom : 0;
@@ -275,7 +338,6 @@ async function main() {
       cut += 1;
       continue;
     }
-    await clipSong({ targetPath: file, startSeconds: start, keepSeconds: end });
     cut += 1;
     process.stdout.write(`clipped ${rel}: ${media.durationSeconds}s -> ${start}-${end}s (${summary})\n`);
   }

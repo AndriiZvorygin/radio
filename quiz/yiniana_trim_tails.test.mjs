@@ -87,3 +87,18 @@ test("a silent head is never cut past the whole song", () => {
   assert.equal(point.cut, false);
   assert.equal(point.reason, "too short to cut");
 });
+
+test("a song is allowed to fade out", () => {
+  // A fade is the song ending, not a fault. The bar is long enough that a
+  // normal fade-out stays; only a stretch that is nothing at all is removed.
+  const fade = trimPoint({ durationSeconds: 206, lastAlive: 206 - 11 });
+  assert.equal(fade.cut, false, "an eleven second fade is an ending");
+  const dead = trimPoint({ durationSeconds: 206, lastAlive: 206 - 20 });
+  assert.equal(dead.cut, true, "twenty seconds of nothing is a tail");
+  assert.ok(DEFAULT_DEAD_SECONDS >= 12, "the bar clears a usual fade");
+});
+
+test("trimming is available to the producer as one call", async () => {
+  const { trimSong } = await import("../command/yiniana_trim_tails.mjs");
+  assert.equal(typeof trimSong, "function");
+});

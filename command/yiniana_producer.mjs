@@ -30,6 +30,7 @@ import { parseLanes } from "../program/library/rotation.mjs";
 import { channelForLane, pickRebuildLane } from "../program/library/balance.mjs";
 import { keepFile, wordPathsFor } from "../program/library/ticker.mjs";
 import { measureTempo } from "../program/library/tempo.mjs";
+import { trimSong } from "./yiniana_trim_tails.mjs";
 import { fileDay, songTags, stampSong } from "../program/library/tags.mjs";
 import { alignWordsToFile } from "../../../../command/lyrics_to_srt_from_timing.mjs";
 import { HEAR_EXAMPLE } from "./yiniana_transcribe_catalogue.mjs";
@@ -883,6 +884,24 @@ export async function produce({
           comfyHost,
           housekeeperUrl
         });
+        // A render is asked for the length its words need, and the model does
+        // not always use it. Trimmed here, before the song is heard, so the
+        // transcript is taken from the audio a listener will actually get —
+        // trimming after the hearing would leave the words timed against a
+        // longer file than the one on the air.
+        //
+        // A file the trimmer cannot read is not a reason to lose the song: the
+        // trim is a tidy-up, and the render is the thing that matters.
+        try {
+          const trim = await trimSong({ targetPath: renderPath });
+          if (trim.cut) {
+            log(`trimmed ${item.engine} ${item.topic}: ${trim.durationBefore}s -> ${trim.durationAfter}s`
+              + (trim.tail?.cut ? ` (dead tail ${trim.tail.dead}s)` : "")
+              + (trim.head?.cut ? ` (silent head ${trim.head.silent}s)` : ""));
+          }
+        } catch (error) {
+          log(`the ends of ${item.topic} were left as rendered: ${error?.message ?? error}`);
+        }
         const measured = await score({
           audioPath: renderPath,
           sheetPath,
