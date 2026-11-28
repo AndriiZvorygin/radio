@@ -121,6 +121,29 @@ export function seoTitle({ title = "", lesson = "", lane = "", station = "Zvoryg
 }
 
 /**
+ * The words of a set of lines, laid out the way a song is written.
+ *
+ * The line list carries a section on every line, because that is what a ticker
+ * needs to follow the song. Written out, the section appears once above the
+ * lines that belong to it, which is how a sheet reads.
+ */
+export function linesToLyrics(lines = []) {
+  const parts = [];
+  let section = "";
+  for (const line of Array.isArray(lines) ? lines : []) {
+    const text = String(line?.text ?? "").trim();
+    const mark = String(line?.section ?? "").trim();
+    if (mark && mark !== section) {
+      if (parts.length) parts.push("");
+      parts.push(`[${mark}]`);
+      section = mark;
+    }
+    if (text) parts.push(text);
+  }
+  return parts.join("\n").trim();
+}
+
+/**
  * Everything a song's page shows, read from the files that hold it.
  */
 export async function songPageData({
@@ -198,6 +221,10 @@ export async function songPageData({
     sentence: lesson.sentence,
     headings: lesson.headings,
     lines,
+    // The words exactly as the song sang them, section marks and all: the page
+    // shows what the file says, not a reading of it. `lines` is for a caller
+    // that wants the timing; `lyrics` is what a listener came for.
+    lyrics: String(words?.lyrics ?? sung ?? "").trim() || linesToLyrics(lines),
     source: words?.source ?? "none",
     seoTitle: seoTitle({ title, lesson: lesson.sentence, lane: laneLabel(lane), station }),
     // The same address the catalogue row links to, so the two agree.

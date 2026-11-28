@@ -32,25 +32,18 @@ function stamp(seconds) {
 }
 
 /**
- * The words of the song, grouped by the section marks the sheet carries.
+ * The words of the song.
+ *
+ * A listener wants the words the song sings, not a reading of them. The page
+ * shows the file's own text, section marks and line breaks intact, as one
+ * block — the same thing a player shows from the tag.
  */
-function wordsBlock(lines) {
-  if (!Array.isArray(lines) || !lines.length) {
+function wordsBlock(song = {}) {
+  const text = String(song.lyrics ?? "").trim();
+  if (!text) {
     return `<p class="no-words">The words of this song are not written down yet.</p>`;
   }
-  const parts = [];
-  for (const line of lines) {
-    const text = String(line?.text ?? "").trim();
-    if (!text) continue;
-    if (line?.section) {
-      parts.push(`<h3>${escapeHtml(line.section)}</h3>`);
-    }
-    const at = Number.isFinite(Number(line?.startSeconds)) && line.startSeconds > 0
-      ? `<span class="at">${stamp(line.startSeconds)}</span>`
-      : "";
-    parts.push(`<p class="line">${at}${escapeHtml(text)}</p>`);
-  }
-  return parts.join("\n");
+  return `<pre class="lyrics">${escapeHtml(text)}</pre>`;
 }
 
 /**
@@ -79,11 +72,10 @@ export function renderSongPage({ song = {}, station = "Zvorygin Radio", siteUrl 
     description: description || undefined,
     ...(song.listenUrl && siteUrl ? { audio: `${siteUrl}${song.listenUrl}` } : {}),
     ...(canonical ? { url: canonical } : {}),
-    ...(song.lines?.length ? {
-      lyrics: {
-        "@type": "CreativeWork",
-        text: song.lines.map((line) => String(line?.text ?? "").trim()).filter(Boolean).join("\n")
-      }
+    // The words a machine reads are the words a listener reads, so a page and
+    // its structured data cannot disagree.
+    ...(String(song.lyrics ?? "").trim() ? {
+      lyrics: { "@type": "CreativeWork", text: String(song.lyrics).trim() }
     } : {})
   };
 
@@ -129,9 +121,8 @@ ${canonical ? `<meta property="og:url" content="${escapeHtml(canonical)}">` : ""
        font-family: ui-sans-serif, system-ui, sans-serif; }
   h3 { font-size: .8rem; letter-spacing: .1em; text-transform: uppercase;
        color: #9a9a95; margin: 1.5rem 0 .5rem; font-family: ui-sans-serif, system-ui, sans-serif; }
-  .line { margin: .3rem 0; }
-  .at { color: #5f6470; font-family: ui-monospace, monospace; font-size: .72rem;
-        margin-right: .6rem; }
+  pre.lyrics { white-space: pre-wrap; font: inherit; line-height: 1.75;
+                color: #cfccc5; margin: 0; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1.25rem;
        margin: 0; font-size: .9rem; }
   dt { color: #7d818d; font-family: ui-sans-serif, system-ui, sans-serif; font-size: .78rem;
@@ -158,7 +149,7 @@ ${canonical ? `<meta property="og:url" content="${escapeHtml(canonical)}">` : ""
     <a href="/">Listen to the station</a>
   </div>
   <h2>The words</h2>
-  ${wordsBlock(song.lines)}
+  ${wordsBlock(song)}
   ${rows.length ? `<h2>About this song</h2><dl>
     ${rows.map(([name, value]) => `<dt>${escapeHtml(name)}</dt><dd>${escapeHtml(value)}</dd>`).join("\n    ")}
   </dl>` : ""}

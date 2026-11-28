@@ -10,7 +10,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { parseTrackName, songSlug } from "../program/library/catalogue.mjs";
-import { lessonFromCard, lyricsFromPromptTag, seoTitle, songPageData, styleFromPromptTag } from "../program/library/song_page.mjs";
+import { lessonFromCard, linesToLyrics, lyricsFromPromptTag, seoTitle, songPageData, styleFromPromptTag } from "../program/library/song_page.mjs";
 import { escapeHtml, renderSongPage } from "../program/library/song_page_html.mjs";
 
 const CARD = [
@@ -106,23 +106,39 @@ test("the structured data says what the page says", async () => {
   const data = JSON.parse(block.replace(/\\u003c/gu, "<"));
   assert.equal(data.name, "Live in Your True Identity");
   assert.equal(data.duration, "PT208S");
-  assert.equal(data.lyrics.text, "Live in your true identity\nWith warm sun on shoulders there");
+  assert.equal(data.lyrics.text, linesToLyrics(LINES), "the structured data says what the page says");
 });
 
-test("the words are on the page, with their place in the song", () => {
-  const html = renderSongPage({ song: { title: "T", lines: LINES, slug: "t" } });
+test("the words are on the page, as the song writes them", () => {
+  // The page shows the words, not a reading of them: a listener wants the song,
+  // not a timeline. The section is written once above its lines, which is how a
+  // sheet reads, rather than once before every line.
+  const html = renderSongPage({
+    song: { title: "T", lines: LINES, lyrics: "[Chorus]\nLive in your true identity\nWith warm sun on shoulders there", slug: "t" }
+  });
+  assert.match(html, /<pre class="lyrics">/u);
   assert.match(html, /Live in your true identity/u);
-  assert.match(html, /0:12/u, "the time of the line is shown");
-  assert.match(html, /Chorus/u, "the section is shown");
+  // Once on the page, once in the structured data a search engine reads.
+  const visible = /<pre class="lyrics">([\s\S]*?)<\/pre>/u.exec(html)[1];
+  assert.equal((visible.match(/Chorus/gu) ?? []).length, 1, "the section is written once above its lines");
+  assert.doesNotMatch(html, /0:12/u, "a plain dump carries no timecodes");
+});
+
+test("a line list writes out as a sheet", () => {
+  assert.equal(
+    linesToLyrics(LINES),
+    "[Chorus]\nLive in your true identity\nWith warm sun on shoulders there"
+  );
+  assert.equal(linesToLyrics([]), "");
 });
 
 test("a song with no words still has a page", () => {
-  const html = renderSongPage({ song: { title: "T", lines: [], slug: "t" } });
+  const html = renderSongPage({ song: { title: "T", lines: [], lyrics: "", slug: "t" } });
   assert.match(html, /not written down yet/u);
 });
 
 test("a song whose words would break the page is escaped", () => {
-  const html = renderSongPage({ song: { title: "</script><script>alert(1)</script>", lines: [{ text: "<b>no</b>" }], slug: "s" } });
+  const html = renderSongPage({ song: { title: "</script><script>alert(1)</script>", lyrics: "<b>no</b>", slug: "s" } });
   assert.ok(!html.includes("<script>alert(1)</script>"), "a name cannot inject a script");
   assert.ok(!html.includes("<b>no</b>"), "a line cannot inject markup");
   assert.equal(escapeHtml("<a & b>"), "&lt;a &amp; b&gt;");

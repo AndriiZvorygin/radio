@@ -258,13 +258,13 @@ export function timedLines({ aligned = "", sheet = "", transcript = "", duration
   const words = parseSheet(sheet);
   if (words.length && aligned) {
     const merged = sheetLinesWithTiming({ sheet, aligned, durationSeconds });
-    if (merged.length) return { source: "lyrics", lines: merged };
+    if (merged.length) return { source: "lyrics", lines: merged, lyrics: String(sheet).trim() };
   }
   const sung = parseSrt(aligned);
   if (sung.length) {
-    return { source: "lyrics", lines: withinSong(sung, durationSeconds) };
+    return { source: "lyrics", lines: withinSong(sung, durationSeconds), lyrics: String(sheet || "").trim() };
   }
-  if (!words.length) return { source: "none", lines: [] };
+  if (!words.length) return { source: "none", lines: [], lyrics: "" };
   const cues = parseSrt(transcript);
   if (cues.length) {
     const placed = placeSheetLines({ lines: words, cues })
@@ -272,7 +272,7 @@ export function timedLines({ aligned = "", sheet = "", transcript = "", duration
       .map((line) => ({ start: line.start, end: line.end, text: line.text, section: line.section }))
       .sort((left, right) => left.start - right.start);
     if (placed.length) {
-      return { source: "song", lines: withinSong(placed, durationSeconds) };
+      return { source: "song", lines: withinSong(placed, durationSeconds), lyrics: String(sheet).trim() };
     }
   }
   const duration = Number(durationSeconds) || 0;
@@ -281,6 +281,7 @@ export function timedLines({ aligned = "", sheet = "", transcript = "", duration
   const each = span / words.length;
   return {
     source: "sheet",
+    lyrics: String(sheet).trim(),
     lines: words.map((word, index) => ({
       start: Number((opening + index * each).toFixed(3)),
       end: Number((opening + (index + 1) * each).toFixed(3)),
