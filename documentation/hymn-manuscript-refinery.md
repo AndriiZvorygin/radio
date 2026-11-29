@@ -229,3 +229,32 @@ first lyric line.
 
 `better compare` can wrap hymn-manuscript generation through clause-mode invocation to choose stronger hymn candidates.
 The compare judge may use a richer virality / singability rubric, but the generator itself should already obey this structural contract before pairwise judging.
+
+## 11. Night refinery
+
+The night channel has a separate composer in `module/hymn_manuscript_night.pya`
+and a separate entry point in `examples/yiniana-radio-hymn-night.pya`. It reads
+the night-scoped teaching card and writes a new short sheet; it does not copy or
+prune the day sheet.
+
+The night arrangement is:
+
+```text
+[Verse] [Verse] [Chorus] [Bridge] [Chorus] [Outro]
+```
+
+The final chorus keeps the first three lines and changes only its closing line.
+Its target is 190-220 words: six breath-length lines per verse, four chorus
+lines, four bridge lines, and a three-line outro. The section targets are
+checked with retries, then `yiniana_lyrics_chain.mjs --verify-song <path>
+--profile night --max-words <capacity>` enforces the exact section tags, order,
+chorus turn, line counts, and word budget before the producer can render it.
+The producer rejects a night sheet that misses the contract rather than pruning
+it. It keeps that sheet under
+`radio/experiments/rejected-night-lyrics/`, and lets a later pass write a fresh
+one.
+
+The lyric prompts, section order, and assembly live in the night module. The
+source-analysis and section verify-and-retry ceremonies are shared through
+`module/hymn_manuscript_core.pya`; the day and Christian composers use that
+same core.

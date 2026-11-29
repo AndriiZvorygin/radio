@@ -76,11 +76,11 @@ test("the ceiling stays under the length where the engine stops singing", () => 
 });
 
 test("a full night sheet fits the ceiling at a hymn's density", () => {
-  // A night sheet carries about 300 words; sung at 75 bpm they must fit inside
+  // The night form carries at most 220 words; sung at 75 bpm it fits inside
   // the ceiling without being crammed past the pace a hymn is sung at.
-  const night = songLength({ words: 300, bpm: 75 });
+  const night = songLength({ words: 220, bpm: 75 });
   assert.ok(night <= MAXIMUM_SECONDS, `the night sheet fits the ceiling, got ${night}`);
-  const density = 300 / night;
+  const density = 220 / night;
   assert.ok(density <= 1.35, `the night density stays hymn-like, got ${density.toFixed(2)} words per second`);
 });
 
@@ -98,9 +98,9 @@ test("a caller may tighten the ceiling and never loosen it", () => {
 });
 
 test("the night programme's sheets no longer carry a day song's density", () => {
-  // A night sheet of 300 words sung at 75 bpm is a hymn, not a sprint.
-  const night = songLength({ words: 300, bpm: 75 });
-  const density = 300 / night;
+  // A 190-220 word night sheet at 75 bpm keeps the channel's slower pace.
+  const night = songLength({ words: 210, bpm: 75 });
+  const density = 210 / night;
   assert.ok(density <= 1.25, `the night density stays hymn-like, got ${density.toFixed(2)} words per second`);
   assert.ok(density >= 0.9, `the night density still fills the song, got ${density.toFixed(2)} words per second`);
 });

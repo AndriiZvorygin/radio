@@ -126,7 +126,9 @@ $RADIO/lyrics/song-<topic>.srt                the words the house heard, with ti
 $RADIO/lyrics/song-<topic>.aligned.srt        the sheet's lines placed on that hearing
 ```
 
-`$RADIO/lyrics/song-night-<topic>.*` is a slow channel's own copy of the words,
+`$RADIO/lyrics/source-night-<topic>.txt` and `teaching-night-<topic>.txt` are the
+night song's own research; `song-night-<topic>.txt` is its distinct short-form
+sheet, `name-night-<topic>.txt` its title, and its transcript and alignment are
 timed by its own hearing.
 
 **Step 1–2** are `command/yiniana_lyrics_chain.mjs`. It greps the topic out of
@@ -141,15 +143,20 @@ pyash **refinery**: a ceremony with checks that retries itself. See
 `documentation/hymn-manuscript-refinery.md` for the section targets, the gates,
 and why the section tags must be spelled `[Verse]` / `[Chorus]` exactly.
 
-Two entry points, and the difference matters:
+The lyric entry points, and the difference matters:
 
 - `examples/yiniana-radio-hymn.pya` — from an existing learn card. This is what
-  the producer uses when a card is present.
+  the ordinary day producer uses.
+- `examples/yiniana-radio-hymn-christian.pya` — the Christian lyric contract.
+- `examples/yiniana-radio-hymn-night.pya` — the night programme's own short
+  hymn form and lyric requirements.
 - `examples/yiniana-radio-lyrics.pya` — the full chain, all three steps.
 
-**A slow channel does not write a different sheet.** It *copies* the lane's
-sheet into its own voice (`song-night-<topic>.txt`) so the song is timed by its
-own hearing. So a night sheet and a day sheet carry the same words.
+**Night songs have their own words and refinery.** They gather a scoped source
+and teaching card, then write a calm, reflective night hymn with two verses,
+two choruses, a bridge and an outro. The target is 190–220 words, with lines
+written to be sung breath by breath. The night sheet is not copied from the day
+sheet.
 
 ### Songs: how a render becomes a published song
 
@@ -223,10 +230,9 @@ So the words a channel can carry are
 - day: `240 x 1.8 x 128/128` = **432 words**
 - night: `240 x 1.8 x 75/128` = **253 words**
 
-A full hymn sheet is about 300-370 words. It fits the day channel and does not
-fit the night one, and the length used to be clamped silently at the ceiling, so
-a night song was the same words crammed: 1.23-1.41 words/s against a 1.06 target.
-That is the "does not feel like 75 bpm" symptom, and it is arithmetic, not taste.
+A full day or Christian hymn sheet is about 300-370 words. The night refinery
+writes a shorter 190-220 word sheet directly, with fewer sections, so the words
+fit the slower pace instead of being carried over from the day form.
 
 `program/library/length.mjs` now says so plainly: `sheetFits` reports how fast a
 sheet would actually be sung, and `lyricCapacity` is the number to stay under.
@@ -238,6 +244,9 @@ chorus, outro), then `brief`. Lines are never paraphrased, the closing chorus is
 always kept, and the full sheet is saved beside the short one as
 `<sheet>.full.txt`. A sheet that still does not fit at the briefest shape is
 **refused**, not crammed.
+
+The night refinery writes its short form directly. Its producer path enforces
+the word budget without silently pruning that form.
 
 ### Balance
 

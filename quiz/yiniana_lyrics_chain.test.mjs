@@ -275,6 +275,63 @@ test("verifySongStructure rejects a sheet whose sections are out of the referenc
   assert.deepEqual(verdict.missing, []);
 });
 
+function nightSheet() {
+  const lineOf = (count, start) => {
+    const words = start.split(/\s+/u);
+    while (words.length < count) words.push("quietly");
+    return words.slice(0, count).join(" ");
+  };
+  const verse = [7, 7, 7, 7, 7, 7].map((count) => lineOf(count, "We rest")).join("\n");
+  const hook = "We rest beneath the quiet stars";
+  const chorus = [hook, lineOf(11, "Our hands"), lineOf(11, "We listen"), lineOf(12, "The room")].join("\n");
+  const closing = [hook, lineOf(11, "Our hands"), lineOf(11, "We listen"), lineOf(9, "The dawn")].join("\n");
+  const bridge = [8, 8, 8, 8].map((count) => lineOf(count, "The still room")).join("\n");
+  const outro = [6, 6, 6].map((count) => lineOf(count, "We carry" )).join("\n");
+  return [
+    `[Verse]\n${verse}`,
+    `[Verse]\n${verse}`,
+    `[Chorus]\n${chorus}`,
+    `[Bridge]\n${bridge}`,
+    `[Chorus]\n${closing}`,
+    `[Outro]\n${outro}`
+  ].join("\n\n");
+}
+
+test("verifySongStructure accepts the night form, refrain turn and word target", () => {
+  const sheet = nightSheet();
+  const verdict = verifySongStructure(sheet, { profile: "night", maxWords: 220 });
+
+  assert.equal(verdict.ok, true);
+  assert.equal(verdict.words, 211);
+  assert.equal(verdict.wordCountValid, true);
+  assert.equal(verdict.nightChorusValid, true);
+  assert.deepEqual(verdict.tags, ["verse", "verse", "chorus", "bridge", "chorus", "outro"]);
+});
+
+test("verifySongStructure refuses an over-budget or malformed night chorus", () => {
+  const sheet = nightSheet();
+  assert.equal(verifySongStructure(sheet, { profile: "night", maxWords: 210 }).wordCountValid, false);
+
+  const parts = sheet.split("\n\n");
+  const firstChorus = parts[2].split("\n");
+  const closingChorus = parts[4].split("\n");
+  closingChorus[4] = firstChorus[4];
+  parts[4] = closingChorus.join("\n");
+  const malformed = parts.join("\n\n");
+  const verdict = verifySongStructure(malformed, { profile: "night", maxWords: 220 });
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.nightChorusValid, false);
+});
+
+test("verifySongStructure requires the night tags to use the exact vocabulary", () => {
+  const sheet = nightSheet().replace("[Verse]", "[Verse 1]");
+  const verdict = verifySongStructure(sheet, { profile: "night", maxWords: 220 });
+
+  assert.equal(verdict.ordered, true, "the normalized arrangement is still recognizable");
+  assert.equal(verdict.nightTagVocabularyValid, false);
+  assert.equal(verdict.ok, false);
+});
+
 const RADIO_CARD = [
   "SEED CONCEPT",
   "The light we carry is the light we give.",

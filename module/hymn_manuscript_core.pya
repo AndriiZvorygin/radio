@@ -1,0 +1,127 @@
+exists su name mind model ob text "qwen3.5:9b" be default ya
+su name mind configure be map def
+  su name think ob bool lie ya
+  su name max tokens ob num 140 ya
+prah
+
+exists su name source analysis prompt ob text quoted.text.Extract a compact writing brief for one source-faithful educational spiritual song.
+
+Rules:
+- Return 4 to 8 short source-grounded lines.
+- One line per line.
+- Each line should be 4 to 12 words when possible.
+- Keep only the main teachings, repeated practices, and central images.
+- Prefer what is most structurally central to the source over side examples or decorative details.
+- Exclude metadata, speaker labels, greetings, shell text, quoted report fragments, and secondary tangents.
+- Exclude rare or flashy imagery unless it is clearly central to the source.
+- Keep wording close to the source where possible.
+- Plain text only.
+- No numbering, no labels, no bullets, no markdown, no surrounding quotes..text.quoted be text ya
+
+exists su name source analysis mind be mind fromtext name source analysis prompt ya
+
+exists su name source thrust verify prompt ob text quoted.text.Rate whether LYRIC stays faithful to the source teaching in TRANSCRIPT.
+
+Evaluate only source-grounded teaching content: named people or groups when they matter to the teaching, specific practices, concrete claims, and the actions or images presented as part of the teaching. Metaphor and emotional framing are allowed. Judge faithfulness, not coverage: omission is not drift.
+
+HIGH if no unsupported concrete teaching claims or material meaning drift appear.
+MID if the teaching remains faithful in substance with small wording drift.
+LOW if concrete teaching claims are unsupported or the meaning is materially altered.
+
+First output one short paragraph, then finish with exactly HIGH, MID, or LOW. No bullets, labels, or markdown..text.quoted be text ya
+exists su name source thrust verify mind be mind fromtext name source thrust verify prompt ya
+exists su name source thrust verdict prompt ob text quoted.text.Read the verifier analysis and output exactly one rating: HIGH, MID, or LOW. Use MID when the analysis is unclear. One word only, with no labels, explanation, or punctuation..text.quoted be text ya
+exists su name source thrust verdict mind be mind fromtext name source thrust verdict prompt ya
+
+exists su name communal voice verify prompt ob text quoted.text.Rate whether LYRIC uses calm, shared experience rather than command-heavy instruction.
+
+HIGH if the lyric mainly sounds like shared lived experience and avoids repeatedly telling the listener what to do.
+MID if it is communal but has some instruction or second-person address.
+LOW if commands, orders, or instructions dominate.
+
+First output one short paragraph, then finish with exactly HIGH, MID, or LOW. No bullets, labels, or markdown..text.quoted be text ya
+exists su name communal voice verify mind be mind fromtext name communal voice verify prompt ya
+exists su name communal voice verdict prompt ob text quoted.text.Read the verifier analysis and output exactly one rating: HIGH, MID, or LOW. Use MID when the analysis is unclear. One word only, with no labels, explanation, or punctuation..text.quoted be text ya
+exists su name communal voice verdict mind be mind fromtext name communal voice verdict prompt ya
+
+su name stage pass ob text packet to name text verdict be ceremony def
+  ob text PASS to name text verdict be text do
+prah
+
+su name section verify from text request for name platform mind accordingto name checks series to name text output be ceremony def
+  su name section verify run platform ob text of from of this for name of for of this among name stage pass accordingto name of accordingto of this atleast num 0.8 fromindex num 1 toindex num 8 to name text output be verify platform do
+  ob text "node command/normalize_escaped_newlines.mjs" fromtext name output to name text output be command do
+  su name output ret
+prah
+
+su name source analysis from text source to name text output be ceremony def
+  su name source analysis request begin stage ob text "SOURCE TEXT:\n" to name text source analysis request be text do
+  ob text of from of this to name text source analysis request be plus do
+  su name source analysis raw stage ob name text source analysis request for name source analysis mind to name text source analysis raw by num 0 atmost num 260 be write do
+  ob name text source analysis raw by wo newline to name vec text source analysis vec be distribute do
+  ob name source analysis vec by wo newline to name text output be gather do
+  su name output ret
+prah
+
+su name positive language from text lyric to name text pass be ceremony def
+  ob text "true" to name text pass be text do
+  ob text of from of this from text "/\\b(?:not|never|no|cannot|can't|won't|don't|didn't|isn't|aren't|without|no more|nothing|nobody|nowhere|neither|nor)\\b/i" be resemble then
+  ob text "false" to name text pass be text do
+  su name pass ret
+prah
+
+su name source thrust checked from text transcript with text lyric to name text pass be ceremony def
+  su name source thrust request begin stage ob text "TRANSCRIPT:\n" to name text source thrust request be text do
+  ob text of from of this to name text source thrust request be plus do
+  ob text "\n\nLYRIC:\n" to name text source thrust request be plus do
+  ob text of with of this to name text source thrust request be plus do
+  su name source thrust review stage ob name text source thrust request for name source thrust verify mind to name text source thrust review by num 0 atmost num 240 be write do
+  su name source thrust verdict stage ob name text source thrust review atmost num 1 to name text source thrust verdict line be line tail do
+  ob text "true" to name text pass be text do
+  ob name text source thrust verdict line from text "/^\\s*LOW\\b/i" be resemble then
+  ob text "false" to name text pass be text do
+  ob name text pass be equally from text false then
+  su name source thrust verdict request begin stage ob text "VERIFIER_ANALYSIS:\n" to name text source thrust verdict request be text do
+  ob name text source thrust review to name text source thrust verdict request be plus do
+  su name source thrust verdict raw stage ob name text source thrust verdict request for name source thrust verdict mind to name text source thrust verdict raw by num 0 atmost num 8 be write do
+  su name source thrust verdict final line stage ob name text source thrust verdict raw atmost num 1 to name text source thrust verdict line be line tail do
+  ob name text source thrust verdict line from text "/^\\s*(?:HIGH|MID)\\b/i" be resemble then
+  ob text "true" to name text pass be text do
+  ob name text source thrust verdict line from text "/^\\s*LOW\\b/i" be resemble then
+  ob text "false" to name text pass be text do
+  su name pass ret
+prah
+
+su name communal voice checked to name text pass be ceremony def
+  su name communal voice review stage ob name text communal voice request for name communal voice verify mind to name text communal voice review by num 0 atmost num 160 be write do
+  ob text "true" to name text pass be text do
+  ob name text communal voice review from text "/\\bLOW\\s*$/i" be resemble then
+  ob text "false" to name text pass be text do
+  ob name text pass be equally from text false then
+  su name communal voice verdict request begin stage ob text "VERIFIER_ANALYSIS:\n" to name text communal voice verdict request be text do
+  ob name text communal voice review to name text communal voice verdict request be plus do
+  su name communal voice verdict raw stage ob name text communal voice verdict request for name communal voice verdict mind to name text communal voice verdict raw by num 0 atmost num 8 be write do
+  su name communal voice verdict final line stage ob name text communal voice verdict raw atmost num 1 to name text communal voice verdict line be line tail do
+  ob name text communal voice verdict line from text "/^\\s*(?:HIGH|MID)\\b/i" be resemble then
+  ob text "true" to name text pass be text do
+  ob name text communal voice verdict line from text "/^\\s*LOW\\b/i" be resemble then
+  ob text "false" to name text pass be text do
+  su name pass ret
+prah
+
+su name communal voice from text lyric to name text pass be ceremony def
+  su name communal voice request begin stage ob text "LYRIC:\n" to name text communal voice request be text do
+  ob text of from of this to name text communal voice request be plus do
+  su name pass stage to name text pass be communal voice checked do
+  ob name text pass be equally from text true then
+  ob text of from of this from text "/\\b(?:you|your|yours)\\b/i" be resemble then
+  ob text "false" to name text pass be text do
+  su name pass ret
+prah
+
+exists su name section verify be export ya
+exists su name source analysis be export ya
+exists su name positive language be export ya
+exists su name source thrust checked be export ya
+exists su name communal voice checked be export ya
+exists su name communal voice from text lyric be export ya

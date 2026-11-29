@@ -6,12 +6,12 @@
 // Step 2 runs the learning distillation over that source file and writes the
 // learnteaching (the learn card) next to it.
 //
-// Step 3, the lyrics themselves, lives in examples/pyash/yiniana-radio-lyrics.pya
-// because it needs the hymn manuscript ceremony.
+// Step 3, the lyrics themselves, lives in the house's hymn examples. The
+// producer chooses the day, Christian, or night refinery from the channel kind.
 //
 // Usage:
 //   node world/house/radio/command/yiniana_lyrics_chain.mjs <topic> [radioDir]
-//   node world/house/radio/command/yiniana_lyrics_chain.mjs --verify-song <songPath>
+//   node world/house/radio/command/yiniana_lyrics_chain.mjs --verify-song <songPath> [--profile night] [--max-words N]
 //
 // The topic is a single word by contract; the curated list in radio/topics.txt
 // keeps it that way so the pyash program and this helper agree on file names.
@@ -297,6 +297,8 @@ export const SONG_SECTION_ORDER = [
   "outro"
 ];
 
+export const NIGHT_SONG_SECTION_ORDER = ["verse", "verse", "chorus", "bridge", "chorus", "outro"];
+
 export function parseSongSections(text) {
   const tags = [];
   for (const match of String(text ?? "").matchAll(/^\s*\[([^\]]+)\]/gmu)) {
@@ -307,18 +309,99 @@ export function parseSongSections(text) {
   return tags;
 }
 
-export function verifySongStructure(text) {
+function parseSongParts(text) {
+  const parts = [];
+  let current = null;
+  for (const raw of String(text ?? "").split(/\r?\n/u)) {
+    const line = raw.trim();
+    const tag = line.match(/^\[([^\]]+)\]$/u);
+    if (tag) {
+      const rawTag = String(tag[1] ?? "").trim();
+      current = {
+        rawTag,
+        tag: rawTag.split("-", 1)[0].replace(/\s+\d+$/u, "").toLowerCase(),
+        lines: []
+      };
+      parts.push(current);
+      continue;
+    }
+    if (line && current) current.lines.push(line);
+  }
+  return parts;
+}
+
+function countSongWords(text) {
+  return String(text ?? "")
+    .split(/\r?\n/u)
+    .filter((line) => !/^\s*\[[^\]]+\]\s*$/u.test(line))
+    .join(" ")
+    .match(/[A-Za-z']+/gu)?.length ?? 0;
+}
+
+export function verifySongStructure(text, { profile = "day", minWords = 190, maxWords = 220 } = {}) {
+  const night = String(profile ?? "day").trim().toLowerCase() === "night";
+  const expectedOrder = night ? NIGHT_SONG_SECTION_ORDER : SONG_SECTION_ORDER;
   const tags = parseSongSections(text);
   const count = (name) => tags.filter((tag) => tag === name).length;
+  const required = new Map();
+  for (const tag of expectedOrder) required.set(tag, (required.get(tag) ?? 0) + 1);
   const missing = [];
-  if (count("verse") < 3) missing.push("verse");
-  if (count("chorus") < 3) missing.push("chorus");
-  if (!count("bridge")) missing.push("bridge");
-  if (!count("outro")) missing.push("outro");
+  for (const [tag, needed] of required) {
+    if (count(tag) < needed) missing.push(tag);
+  }
   const ordered =
-    tags.length === SONG_SECTION_ORDER.length &&
-    SONG_SECTION_ORDER.every((tag, index) => tags[index] === tag);
-  return { ok: missing.length === 0 && ordered, missing, ordered, tags };
+    tags.length === expectedOrder.length &&
+    expectedOrder.every((tag, index) => tags[index] === tag);
+  const parts = parseSongParts(text);
+  const choruses = parts.filter((part) => part.tag === "chorus");
+  const nightChorusValid = !night || (
+    choruses.length === 2 &&
+    choruses[0].lines.length === 4 &&
+    choruses[1].lines.length === 4 &&
+    choruses[0].lines[0] === choruses[1].lines[0] &&
+    choruses[0].lines[1] === choruses[1].lines[1] &&
+    choruses[0].lines[2] === choruses[1].lines[2] &&
+    choruses[0].lines[3] !== choruses[1].lines[3]
+  );
+  const words = countSongWords(text);
+  const wordCountValid = !night || (words >= minWords && words <= maxWords);
+  const tagLinesValid = !night || parts.length === tags.length;
+  const nightTagVocabularyValid = !night || (
+    parts.length === tags.length &&
+    parts.every((part) => ["Verse", "Chorus", "Bridge", "Outro"].includes(part.rawTag))
+  );
+  const wordsIn = (lines) => lines.join(" ").match(/[A-Za-z']+/gu)?.length ?? 0;
+  const nightSectionsValid = !night || (
+    parts.length === NIGHT_SONG_SECTION_ORDER.length &&
+    parts.every((part, index) => {
+      const lineCount = part.lines.length;
+      const sectionWords = wordsIn(part.lines);
+      if (part.tag === "verse") return lineCount === 6 && sectionWords >= 38 && sectionWords <= 42;
+      if (part.tag === "chorus") {
+        return lineCount === 4 && (index !== 2 || (sectionWords >= 38 && sectionWords <= 40));
+      }
+      if (part.tag === "bridge") return lineCount === 4 && sectionWords >= 30 && sectionWords <= 34;
+      if (part.tag === "outro") return lineCount === 3 && sectionWords >= 16 && sectionWords <= 20;
+      return false;
+    }) &&
+    choruses.length === 2 &&
+    wordsIn([choruses[0].lines[0]]) >= 4 &&
+    wordsIn([choruses[0].lines[0]]) <= 8 &&
+    (wordsIn([choruses[1].lines[3]]) >= 8 && wordsIn([choruses[1].lines[3]]) <= 10) &&
+    wordsIn(choruses[1].lines) === wordsIn(choruses[0].lines.slice(0, 3)) + wordsIn([choruses[1].lines[3]])
+  );
+  return {
+    ok: missing.length === 0 && ordered && nightChorusValid && wordCountValid && tagLinesValid && nightTagVocabularyValid && nightSectionsValid,
+    missing,
+    ordered,
+    tags,
+    words,
+    wordCountValid,
+    nightChorusValid,
+    tagLinesValid,
+    nightTagVocabularyValid,
+    nightSectionsValid
+  };
 }
 
 // -------------------------------------------------------------------- driver
@@ -407,7 +490,13 @@ export async function readCardIfItMatches(teachingPath, cardDepth = DEFAULT_CARD
 function parseArgs(argv) {
   const args = argv.slice(2);
   if (args[0] === "--verify-song") {
-    return { mode: "verify-song", songPath: args[1] ?? "" };
+    let profile = "day";
+    let maxWords = 220;
+    for (let index = 2; index < args.length; index += 1) {
+      if (args[index] === "--profile") { profile = String(args[index + 1] ?? "day").trim().toLowerCase(); index += 1; continue; }
+      if (args[index] === "--max-words") { maxWords = Number(args[index + 1] ?? 220); index += 1; }
+    }
+    return { mode: "verify-song", songPath: args[1] ?? "", profile, maxWords };
   }
   // --fresh researches the topic again and learns it again, which is what a
   // rebuild wants: the words should come from a different reading this time.
@@ -431,13 +520,28 @@ async function main() {
   if (args.mode === "verify-song") {
     if (!args.songPath) throw new Error("yiniana lyrics chain: --verify-song needs a path");
     const text = await fsp.readFile(args.songPath, "utf8");
-    const verdict = verifySongStructure(text);
+    const verdict = verifySongStructure(text, { profile: args.profile, maxWords: args.maxWords });
     if (!verdict.ok) {
       const missing = verdict.missing.length ? `missing sections ${verdict.missing.join(", ")}` : "";
       const order = verdict.ordered
         ? ""
-        : `section order is ${verdict.tags.join(", ")} but the yiniana reference needs ${SONG_SECTION_ORDER.join(", ")}`;
-      throw new Error(`yiniana lyrics chain: song ${[missing, order].filter(Boolean).join("; ")}`);
+        : `section order is ${verdict.tags.join(", ")} but the ${args.profile === "night" ? "night" : "yiniana reference"} needs ${(args.profile === "night" ? NIGHT_SONG_SECTION_ORDER : SONG_SECTION_ORDER).join(", ")}`;
+      const wordCount = args.profile === "night" && !verdict.wordCountValid
+        ? `night song has ${verdict.words} words; expected 190-${args.maxWords}`
+        : "";
+      const refrain = args.profile === "night" && !verdict.nightChorusValid
+        ? "the closing chorus must keep the first three lines and turn the fourth"
+        : "";
+      const tags = args.profile === "night" && !verdict.tagLinesValid
+        ? "section tags must be on their own lines"
+        : "";
+      const vocabulary = args.profile === "night" && !verdict.nightTagVocabularyValid
+        ? "night section tags must be exactly [Verse], [Chorus], [Bridge], or [Outro]"
+        : "";
+      const sections = args.profile === "night" && !verdict.nightSectionsValid
+        ? "night sections do not meet their line and word targets"
+        : "";
+      throw new Error(`yiniana lyrics chain: song ${[missing, order, wordCount, refrain, tags, vocabulary, sections].filter(Boolean).join("; ")}`);
     }
     process.stdout.write(`${args.songPath}\n`);
     return;

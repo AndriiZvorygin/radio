@@ -32,7 +32,7 @@ const CHANNELS = [
   "# the channels of the station",
   "",
   "day | ace-step | 128 | - | *",
-  "night | night | 75 | plain Mennonite hymn, natural male lead | peace, stillness",
+  "night | night | 75 | plain Mennonite hymn, natural male lead | peace, stillness | night",
   ""
 ].join("\n");
 
@@ -58,6 +58,7 @@ test("a channel is a name, a voice, a pace, a style and its lanes", () => {
   assert.deepEqual(channels[1].lanes, ["peace", "stillness"]);
   assert.equal(channels[1].everyLane, false);
   assert.equal(channels[1].style, "plain Mennonite hymn, natural male lead");
+  assert.equal(channels[1].kind, "night");
 });
 
 test("a channel that is not written down is not a channel", () => {
@@ -149,11 +150,13 @@ test("the channels of a file that is not there are the ones the caller holds", a
 test("a channel says what kind of song it sings", () => {
   const channels = parseChannels([
     "day | ace-step | 128 | - | *",
-    "christian | christian | 75 | plain worship hymn | jesus, christ | christian"
+    "christian | christian | 108 | plain worship hymn | jesus, christ | christian",
+    "night | night | 75 | plain hymn | prayer, silence | night"
   ].join("\n"));
 
   assert.equal(channels[0].kind, "song", "the house's ordinary programme");
   assert.equal(channels[1].kind, "christian", "a channel of the Christian programme");
+  assert.equal(channels[2].kind, "night", "the night lyric refinery is explicit in the channel config");
   assert.deepEqual(channels[1].lanes, ["jesus", "christ"]);
 });
 

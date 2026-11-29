@@ -281,15 +281,18 @@ A song is as long as its words take to sing, so the length is counted rather
 than fixed. The producer divides the sheet's words by the pace its channel sings
 at, keeping the density the day programme already holds — about 1.8 words a
 second at 128 bpm — and stretches that time in proportion as the tempo drops.
-The same 300-word sheet is a 167 s day song and a 240 s night hymn.
+By the same arithmetic, a 300-word sheet would need about 284 seconds at 75
+bpm, beyond the 240-second ceiling. The night refinery now writes its own
+190-220-word form, which takes about 180-209 seconds at that pace.
 
 `radio producer durations` is the ceiling, not the length: an engine's entry is
 the longest a song of that engine may be, and no song exceeds it however much
 its sheet asks for. The floor is a song's own minimum of 90 s, so a thin sheet
 still gets a song rather than a fragment. Before this, every engine was rendered
-at a flat 175 s, and the night sheets — 309 words on average — were crammed in
-at 1.8 words a second, the pace of a day song: the music crawled and the words
-arrived far too fast, which is what made a 75 bpm hymn feel hurried.
+at a flat 175 s, and the old night sheets — 309 words on average — were crammed
+in at 1.8 words a second, the pace of a day song: the music crawled and the
+words arrived far too fast, which is what made a 75 bpm hymn feel hurried. The
+night refinery now writes fewer words and fewer sections for the slow channel.
 
 The ceiling is set by the engine, not chosen. Measured on ACE-Step 1.5 XL turbo
 with one sheet and one seed at three lengths: 175 s and 240 s both sing the words
@@ -1114,9 +1117,9 @@ hearing, and never by the hearing of the lane it was made for: the night song
 of peace keeps its own transcript beside its own sheet, and the ticker follows
 that.
 
-The producer takes the words of the lane into the voice of the channel when the
-channel has a voice of its own, so the two songs of a lane sing the same words
-and are timed apart.
+The producer researches and writes a sheet for each voice of its own. The night
+song of peace has its own source, card, words, transcript, and alignment; it is
+not a slowed recording of the day song's lyric sheet.
 
 ### The pace of a channel
 

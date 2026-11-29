@@ -88,7 +88,27 @@ names (`song-<topic>.txt`, `name-<topic>.txt`). Everything else is scoped.
 the night voice; that is what made every night song a re-render of a day one,
 and it is gone. Do not bring it back.
 
-### 3.2 Lyrics must be unique
+### 3.2 The night refinery
+
+The `night` channel declares `kind=night` in `radio/channels.txt`. That selects
+`module/hymn_manuscript_night.pya` through
+`examples/yiniana-radio-hymn-night.pya`, for both a new card and an existing
+one. It writes its own six-section lyric form directly:
+
+```
+[Verse] [Verse] [Chorus] [Bridge] [Chorus] [Outro]
+```
+
+The closing chorus keeps the first three lines and turns the last. The target
+is 190–220 words, with calm, reflective language and breath-length lines. The
+producer passes the channel's computed capacity to the night verifier and
+refuses a sheet outside its word budget; it does not post-prune the night form.
+
+The shared `module/hymn_manuscript_core.pya` owns source analysis and the
+section verify-and-retry ceremony used by the day, Christian, and night
+composers. Each composer owns its lyric prompts and section order.
+
+### 3.3 Lyrics must be unique
 
 `program/library/lyrics_identity.mjs` is the rulebook. Before any render,
 `findReusedLyrics` refuses a sheet whose words the catalogue already sings
@@ -96,7 +116,7 @@ and it is gone. Do not bring it back.
 section marks, case and punctuation dropped). The render is the expensive part,
 so this is checked first. A "song" that repeats another's words is not a song.
 
-### 3.3 Titles belong to words
+### 3.4 Titles belong to words
 
 - **Same words → same title.** Two voices singing one song share its title.
 - **Different words → different title.** `findTakenTitle` refuses a title whose
@@ -108,7 +128,7 @@ so this is checked first. A "song" that repeats another's words is not a song.
 `command/yiniana_retitle_catalogue.mjs` applies all of this to a catalogue that
 already exists, without re-rendering. Run it with `--dry-run` first.
 
-### 3.4 Style and key are chosen per song
+### 3.5 Style and key are chosen per song
 
 `chooseSongStyle` asks the mind for **the tags this song adds**, inside the
 channel's base style. `combineStyle` joins them: the base is guaranteed, and a

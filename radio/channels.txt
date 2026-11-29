@@ -4,7 +4,7 @@
 # Every channel is a name, the voice that sings it, the tempo it is rendered
 # at, the style it is rendered in, and the lanes it carries:
 #
-#   <name> | <engine> | <bpm> | <style> | <lane>, <lane>, ...
+#   <name> | <engine> | <bpm> | <style> | <lane>, <lane>, ... | <kind>
 #
 # The name is what a listener asks for: the stream of a channel is
 # /<name>.mp3, a plain mp3 that any player can open. The engine is the voice:
@@ -13,6 +13,7 @@
 #
 # The lane list may be "*", which is every lane of radio/topics.txt. A style of
 # "-" is the style the workflow carries of its own.
+# The optional kind selects a lyric contract such as "christian" or "night".
 #
 # The first channel of the file is the default one: its stream is
 # /stream.mp3, and the songs that came before the radio play in it.
@@ -40,7 +41,7 @@ day | ace-step | 128 | electronic symphony, electroclash techno, mature adult Eu
 # song is as long as its words take to sing, so a dense sheet forced into a
 # slow channel is a song that rushes: those renders were moved to the day
 # programme, where their density is the pace the channel already keeps.
-night | night | 75 | plain Mennonite hymn, mature adult female vocals, warm alto lead with soft male response, unhurried speech-singing verses, clear dry vocals, congregational call and response, gentle fingerpicked acoustic guitar, upright piano, warm cello, harmonium pad, brushed snare, no drum kit, wide natural room reverb, sparse arrangement, lines taken breath by breath, chorus joined by a quiet congregation | god-remembers, silence, prayer, grace, meditation, hardest-chapters
+night | night | 75 | plain Mennonite hymn, mature adult female vocals, warm alto lead with soft male response, unhurried speech-singing verses, clear dry vocals, congregational call and response, gentle fingerpicked acoustic guitar, upright piano, warm cello, harmonium pad, brushed snare, no drum kit, wide natural room reverb, sparse arrangement, lines taken breath by breath, chorus joined by a quiet congregation | god-remembers, silence, prayer, grace, meditation, hardest-chapters | night
 
 # The Christian programme: the same teaching lanes, sung as Christian songs.
 # Every song names Jesus, Christ or God, or carries a scripture reference, and

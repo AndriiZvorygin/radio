@@ -68,7 +68,7 @@ test("hymn manuscript module writes the final chorus as three kept lines plus on
   const text = await fs.readFile("world/house/radio/module/hymn_manuscript.pya", "utf8");
 
   assert.match(text, /su name hymn final chorus build from text chorus with text request to name text final chorus out be ceremony def/);
-  assert.match(text, /su name final chorus line stage from text of with of this for name hymn final chorus line mind accordingto name hymn final chorus line checks to name text final chorus line out be hymn section verify do/);
+  assert.match(text, /su name final chorus line stage from text of with of this for name hymn final chorus line mind accordingto name hymn final chorus line checks to name text final chorus line out be core section verify do/);
   assert.match(text, /ob text of from of this to name text hymn chorus source be text do/);
   assert.match(text, /ob name text hymn chorus source by wo newline to name vec text hymn chorus lines be distribute do/);
   assert.match(text, /su name hymn chorus line one stage ob name hymn chorus lines at num 0 be read to name text hymn chorus line one out do/);

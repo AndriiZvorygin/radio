@@ -1,0 +1,210 @@
+from filename "./hymn_manuscript_core.pya" to name core be import do
+
+su name mind configure be map def
+  su name think ob bool lie ya
+  su name max tokens ob num 140 ya
+prah
+
+exists su name night hook prompt ob text quoted.text.Write one fixed hook for a calm night hymn.
+
+Use 4 to 8 words. Make it source-grounded, present-tense, easy to sing slowly, and memorable when repeated. Prefer a quiet image or shared experience over an instruction. Avoid generic filler and second-person address. Return only the hook line..text.quoted be text ya
+exists su name night verse one prompt ob text quoted.text.Write the opening verse of a calm, reflective night hymn.
+
+Write exactly six short lines, about 38 to 42 words total. Each line should be easy to sing in one breath. Use a quiet, concrete scene grounded in the source brief. Stay with shared experience; do not instruct the listener. Keep the wording distinct from the hook and chorus. Plain lyric lines only..text.quoted be text ya
+exists su name night verse two prompt ob text quoted.text.Write the second verse of the same calm, reflective night hymn.
+
+Write exactly six short lines, about 38 to 42 words total. Each line should be easy to sing in one breath. Develop a different source-grounded aspect from the first verse, with a quiet concrete image or action. Do not repeat its wording or tell the listener what to do. Plain lyric lines only..text.quoted be text ya
+exists su name night chorus prompt ob text quoted.text.Write the four-line chorus of a calm night hymn.
+
+Write about 38 to 40 words in four short, breath-length lines. Line one must be the fixed hook exactly, word for word. Make the remaining lines quiet, memorable, and grounded in the teaching. Prefer shared witness over instruction. The final chorus will keep the first three lines and turn only the fourth. Plain lyric lines only..text.quoted be text ya
+exists su name night final line prompt ob text quoted.text.Write one new closing line for the final chorus of a calm night hymn.
+
+Write one breath-length line of 8 to 10 words. Keep the hook and the first three chorus lines unchanged; this line alone turns their meaning toward a quiet close. Do not repeat the chorus's current fourth line. Stay faithful to the source and use shared witness rather than instruction. Plain text only..text.quoted be text ya
+exists su name night bridge prompt ob text quoted.text.Write the bridge of a calm, reflective night hymn.
+
+Write four short lines, about 30 to 34 words total. Let the teaching settle into a quiet change of view, with an image that can be sung slowly and comfortably. Do not repeat a verse or issue instructions. Plain lyric lines only..text.quoted be text ya
+exists su name night outro prompt ob text quoted.text.Write a brief, peaceful outro for a night hymn.
+
+Write three short lines, 16 to 20 words total. Leave the listener with the teaching's quiet crux, not a farewell. Keep the language concrete, reflective, and easy to sing breath by breath. Plain lyric lines only..text.quoted be text ya
+
+exists su name night hook mind be mind fromtext name night hook prompt ya
+exists su name night verse one mind be mind fromtext name night verse one prompt ya
+exists su name night verse two mind be mind fromtext name night verse two prompt ya
+exists su name night chorus mind be mind fromtext name night chorus prompt ya
+exists su name night final line mind be mind fromtext name night final line prompt ya
+exists su name night bridge mind be mind fromtext name night bridge prompt ya
+exists su name night outro mind be mind fromtext name night outro prompt ya
+
+su name night hook checks be series def
+  su name word_min ob num 4 ya
+  su name word_max ob num 8 ya
+  su name line_count_min ob num 1 ya
+  su name line_count_max ob num 1 ya
+prah
+
+su name night verse checks be series def
+  su name word_min ob num 38 ya
+  su name word_max ob num 42 ya
+  su name line_count_min ob num 6 ya
+  su name line_count_max ob num 6 ya
+prah
+
+su name night chorus checks be series def
+  su name word_min ob num 38 ya
+  su name word_max ob num 40 ya
+  su name line_count_min ob num 4 ya
+  su name line_count_max ob num 4 ya
+prah
+
+su name night final line checks be series def
+  su name word_min ob num 8 ya
+  su name word_max ob num 10 ya
+  su name line_count_min ob num 1 ya
+  su name line_count_max ob num 1 ya
+prah
+
+su name night bridge checks be series def
+  su name word_min ob num 30 ya
+  su name word_max ob num 34 ya
+  su name line_count_min ob num 4 ya
+  su name line_count_max ob num 4 ya
+prah
+
+su name night outro checks be series def
+  su name word_min ob num 16 ya
+  su name word_max ob num 20 ya
+  su name line_count_min ob num 3 ya
+  su name line_count_max ob num 3 ya
+prah
+
+su name night hook stage from text source with text hint to name text hook out be ceremony def
+  su name night hook request begin stage ob text "SOURCE BRIEF:\n" to name text night hook request be text do
+  ob text of from of this to name text night hook request be plus do
+  ob text "\n\nHOOK_HINT:\n" to name text night hook request be plus do
+  ob text of with of this to name text night hook request be plus do
+  su name hook stage from text of ob of night hook request for name night hook mind accordingto name night hook checks to name text hook out be core section verify do
+  su name hook out ret
+prah
+
+su name night verse one stage from text source with text hook to name text verse out be ceremony def
+  su name night verse one request begin stage ob text "TARGET_WORDS: 38-42\nTARGET_TOTAL_WORDS: 190-220\nSOURCE BRIEF:\n" to name text night verse one request be text do
+  ob text of from of this to name text night verse one request be plus do
+  ob text "\n\nFIXED HOOK:\n" to name text night verse one request be plus do
+  ob text of with of this to name text night verse one request be plus do
+  su name verse one stage from text of ob of night verse one request for name night verse one mind accordingto name night verse checks to name text verse one out be core section verify do
+  su name verse one out ret
+prah
+
+su name night verse two stage from text source with text hook and text verse one to name text verse out be ceremony def
+  su name night verse two request begin stage ob text "TARGET_WORDS: 38-42\nTARGET_TOTAL_WORDS: 190-220\nSOURCE BRIEF:\n" to name text night verse two request be text do
+  ob text of from of this to name text night verse two request be plus do
+  ob text "\n\nFIXED HOOK:\n" to name text night verse two request be plus do
+  ob text of with of this to name text night verse two request be plus do
+  ob text "\n\nVERSE ONE (write a distinct development):\n" to name text night verse two request be plus do
+  ob text of and of this to name text night verse two request be plus do
+  su name verse two stage from text of ob of night verse two request for name night verse two mind accordingto name night verse checks to name text verse two out be core section verify do
+  su name verse two out ret
+prah
+
+su name night chorus stage from text source with text hook to name text chorus out be ceremony def
+  su name night chorus request begin stage ob text "TARGET_WORDS: 38-40\nTARGET_TOTAL_WORDS: 190-220\nSOURCE BRIEF:\n" to name text night chorus request be text do
+  ob text of from of this to name text night chorus request be plus do
+  ob text "\n\nHOOK_PHRASE (line one exactly):\n" to name text night chorus request be plus do
+  ob text of with of this to name text night chorus request be plus do
+  su name chorus stage from text of ob of night chorus request for name night chorus mind accordingto name night chorus checks to name text chorus out be core section verify do
+  ob text "node command/normalize_escaped_newlines.mjs" fromtext name chorus out to name text chorus out be command do
+  su name chorus out ret
+prah
+
+su name night final chorus build from text chorus with text source to name text final chorus out be ceremony def
+  su name night final line request begin stage ob text "TARGET_WORDS: 8-10\nSOURCE BRIEF:\n" to name text night final line request be text do
+  ob text of with of this to name text night final line request be plus do
+  ob text "\n\nCHORUS (keep the first three lines exactly):\n" to name text night final line request be plus do
+  ob text of from of this to name text night final line request be plus do
+  su name final line stage from text of ob of night final line request for name night final line mind accordingto name night final line checks to name text final line out be core section verify do
+  ob text "node command/normalize_escaped_newlines.mjs" fromtext name final line out to name text final line clean be command do
+  ob name text final line clean by wo newline to name vec text night final line vec be distribute do
+  su name final line first stage ob name night final line vec at num 0 be read to name text final line out do
+  ob name text chorus out by wo newline to name vec text night chorus lines be distribute do
+  su name chorus line one stage ob name night chorus lines at num 0 be read to name text chorus line one out do
+  su name chorus line two stage ob name night chorus lines at num 1 be read to name text chorus line two out do
+  su name chorus line three stage ob name night chorus lines at num 2 be read to name text chorus line three out do
+  su name final chorus out begin stage ob name text chorus line one out to name text final chorus out be text do
+  su name final chorus out line two join stage ob text "\n" to name text final chorus out be plus do
+  su name final chorus out line two stage ob name text chorus line two out to name text final chorus out be plus do
+  su name final chorus out line three join stage ob text "\n" to name text final chorus out be plus do
+  su name final chorus out line three stage ob name text chorus line three out to name text final chorus out be plus do
+  su name final chorus out line four join stage ob text "\n" to name text final chorus out be plus do
+  su name final chorus out line four stage ob name text final line out to name text final chorus out be plus do
+  su name final chorus out ret
+prah
+
+su name night bridge stage from text source with text verse one and text verse two and text chorus to name text bridge out be ceremony def
+  su name night bridge request begin stage ob text "TARGET_WORDS: 30-34\nSOURCE BRIEF:\n" to name text night bridge request be text do
+  ob text of from of this to name text night bridge request be plus do
+  ob text "\n\nVERSE ONE:\n" to name text night bridge request be plus do
+  ob text of with of this to name text night bridge request be plus do
+  ob text "\n\nVERSE TWO:\n" to name text night bridge request be plus do
+  ob text of and of this to name text night bridge request be plus do
+  ob text "\n\nCHORUS:\n" to name text night bridge request be plus do
+  ob text of and of and of this to name text night bridge request be plus do
+  su name bridge stage from text of ob of night bridge request for name night bridge mind accordingto name night bridge checks to name text bridge out be core section verify do
+  su name bridge out ret
+prah
+
+su name night outro stage from text source with text final chorus to name text outro out be ceremony def
+  su name night outro request begin stage ob text "TARGET_WORDS: 16-20\nSOURCE BRIEF:\n" to name text night outro request be text do
+  ob text of from of this to name text night outro request be plus do
+  ob text "\n\nFINAL CHORUS:\n" to name text night outro request be plus do
+  ob text of with of this to name text night outro request be plus do
+  su name outro stage from text of ob of night outro request for name night outro mind accordingto name night outro checks to name text outro out be core section verify do
+  su name outro out ret
+prah
+
+su name night sheet assemble to name text sheet out be ceremony def
+  su name sheet begin stage ob text "[Verse]\n" to name text sheet out be text do
+  ob name text verse one out to name text sheet out be plus do
+  ob text "\n\n[Verse]\n" to name text sheet out be plus do
+  ob name text verse two out to name text sheet out be plus do
+  ob text "\n\n[Chorus]\n" to name text sheet out be plus do
+  ob name text chorus out to name text sheet out be plus do
+  ob text "\n\n[Bridge]\n" to name text sheet out be plus do
+  ob name text bridge out to name text sheet out be plus do
+  ob text "\n\n[Chorus]\n" to name text sheet out be plus do
+  ob name text final chorus out to name text sheet out be plus do
+  ob text "\n\n[Outro]\n" to name text sheet out be plus do
+  ob name text outro out to name text sheet out be plus do
+  su name sheet out ret
+prah
+
+su name hymn manuscript draft from text source to name text manuscript out be ceremony def
+  su name night source stage ob text of from of this to name text night source be text do
+  su name source brief stage from text of ob of night source to name text hymn source brief be core source analysis do
+  su name night hook stage from text of ob of hymn source brief with text "" to name text hook out be night hook stage do
+  su name verse one stage from text of ob of hymn source brief with text of ob of hook out to name text verse one out be night verse one stage do
+  su name verse two stage from text of ob of hymn source brief with text of ob of hook out and text of ob of verse one out to name text verse two out be night verse two stage do
+  su name chorus stage from text of ob of hymn source brief with text of ob of hook out to name text chorus out be night chorus stage do
+  su name bridge stage from text of ob of hymn source brief with text of ob of verse one out and text of ob of verse two out and text of ob of chorus out to name text bridge out be night bridge stage do
+  su name final chorus stage from text of ob of chorus out with text of ob of hymn source brief to name text final chorus out be night final chorus build do
+  su name outro stage from text of ob of hymn source brief with text of ob of final chorus out to name text outro out be night outro stage do
+  su name night sheet stage to name text manuscript out be night sheet assemble do
+  ob text of from of this to name text night source verify be text do
+  su name source thrust stage from text of ob of night source verify with text of ob of manuscript out to name text night source pass be core source thrust checked do
+  su name communal voice stage from text of ob of manuscript out to name text night voice pass be core communal voice from text lyric do
+  su name positive language stage from text of ob of manuscript out to name text night positive pass be core positive language do
+  su name manuscript out ret
+prah
+
+su name hymn manuscript from text source to name text manuscript out be ceremony def
+  su name manuscript stage from text of from of this to name text manuscript out be hymn manuscript draft do
+  su name manuscript out ret
+prah
+
+su name hymn manuscript from filename source to name text manuscript out be ceremony def
+  su name source stage from filename of from of this become wo text to name text manuscript source be read do
+  su name manuscript stage from text of ob of manuscript source to name text manuscript out be hymn manuscript do
+  su name manuscript out ret
+prah
+
+exists su name hymn manuscript be export ya
+exists su name night sheet assemble be export ya

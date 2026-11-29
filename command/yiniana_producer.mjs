@@ -35,7 +35,7 @@ import { fileDay, songTags, stampSong } from "../program/library/tags.mjs";
 import { alignWordsToFile } from "../../../../command/lyrics_to_srt_from_timing.mjs";
 import { HEAR_EXAMPLE } from "./yiniana_transcribe_catalogue.mjs";
 import { recoverRate, transcriptText } from "./yiniana_lyric_recovery.mjs";
-import { readCardIfItMatches } from "./yiniana_lyrics_chain.mjs";
+import { readCardIfItMatches, verifySongStructure } from "./yiniana_lyrics_chain.mjs";
 import { loadDefaultConfig } from "../../../../command/run_pya_helpers.mjs";
 import { PYASH_ROOT, housePath } from "../program/library/roots.mjs";
 
@@ -513,19 +513,51 @@ async function renderSeed({
 export const SHEET_EXAMPLES = {
   hymn: "world/house/radio/examples/yiniana-radio-hymn.pya",
   chain: "world/house/radio/examples/yiniana-radio-lyrics.pya",
+  night: "world/house/radio/examples/yiniana-radio-hymn-night.pya",
   // A lane of the Christian programme: every song names Jesus or carries a
   // scripture reference, and the parting line is his love.
   christian: "world/house/radio/examples/yiniana-radio-hymn-christian.pya"
 };
 
-export async function chooseSheetExample({ teachingPath, cardDepth = DEFAULT_CARD_DEPTH, christian = false } = {}) {
+async function archiveRejectedNightSheet({ sheetPath, radioDirectory, reason = "", log = () => {} } = {}) {
+  const sheet = path.resolve(String(sheetPath ?? ""));
+  const lyricsDirectory = path.resolve(radioDirectory, "lyrics");
+  if (!sheet || path.dirname(sheet) !== lyricsDirectory) return "";
+  try {
+    await fs.access(sheet);
+  } catch {
+    return "";
+  }
+
+  const archiveDirectory = path.join(radioDirectory, "experiments", "rejected-night-lyrics");
+  await fs.mkdir(archiveDirectory, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/gu, "-");
+  const basename = path.basename(sheet);
+  let archivePath = "";
+  let suffix = 0;
+  for (;;) {
+    archivePath = path.join(archiveDirectory, `${stamp}-${suffix}-${basename}`);
+    try {
+      await fs.access(archivePath);
+      suffix += 1;
+    } catch {
+      break;
+    }
+  }
+  await fs.rename(sheet, archivePath);
+  log(`kept the rejected night sheet at ${archivePath}${reason ? ` (${reason})` : ""}`);
+  return archivePath;
+}
+
+export async function chooseSheetExample({ teachingPath, cardDepth = DEFAULT_CARD_DEPTH, christian = false, kind = "song" } = {}) {
   const card = await readCardIfItMatches(teachingPath, cardDepth);
   // A Christian song is written by the Christian step whether or not the lane
   // already has a card: the step writes its own card-based sheet, and the day
   // hymn cannot write the Christian sheet because it does not know the sheet's
   // name. Falling back to the day hymn here put the day words in the Christian
   // sheet and lost the Christian standard entirely.
-  if (christian) return SHEET_EXAMPLES.christian;
+  if (christian || String(kind ?? "").trim().toLowerCase() === "christian") return SHEET_EXAMPLES.christian;
+  if (String(kind ?? "").trim().toLowerCase() === "night") return SHEET_EXAMPLES.night;
   return card ? SHEET_EXAMPLES.hymn : SHEET_EXAMPLES.chain;
 }
 
@@ -538,7 +570,7 @@ export async function chooseSheetExample({ teachingPath, cardDepth = DEFAULT_CAR
  * of its own, so it is timed by its own hearing and not by the hearing of the
  * lane it was made for.
  */
-async function ensureSheet({ repoRoot, topic, radioDirectory, engine = "", own = false, cardDepth = DEFAULT_CARD_DEPTH, kind = "song", rebuild = false, log }) {
+async function ensureSheet({ repoRoot, topic, radioDirectory, engine = "", own = false, cardDepth = DEFAULT_CARD_DEPTH, kind = "song", wordBudget = 220, rebuild = false, log }) {
   const lyricsDirectory = path.join(radioDirectory, "lyrics");
   const words = wordPathsFor({ lyricsDirectory, engine, topic, own });
   // A song that is already written is kept. A rebuild researches the teaching
@@ -562,7 +594,8 @@ async function ensureSheet({ repoRoot, topic, radioDirectory, engine = "", own =
     ? path.join(lyricsDirectory, `teaching-${scope}-${topic}.txt`)
     : path.join(lyricsDirectory, `teaching-${topic}.txt`);
   const isChristian = String(kind ?? "").toLowerCase() === "christian";
-  const example = await chooseSheetExample({ teachingPath, cardDepth, christian: isChristian });
+  const isNight = String(kind ?? "").toLowerCase() === "night";
+  const example = await chooseSheetExample({ teachingPath, cardDepth, christian: isChristian, kind });
   // The card is the slow part, and a card the song already has is kept: it is
   // the same reading of the same lane in the same voice. A rebuild asks for a
   // fresh draw, because the words should come from a different reading.
@@ -582,15 +615,21 @@ async function ensureSheet({ repoRoot, topic, radioDirectory, engine = "", own =
   // voice's file.
   const sheetStem = path.basename(words.sheetPath, ".txt");
   const teachingStem = path.basename(teachingPath, ".txt");
-  await run(process.execPath, [
-    path.join(PYASH_ROOT, "command", "run_pya_program.mjs"),
-    example,
-    "ob", "text", topic, "to", "name", "topic", "ya",
-    "ob", "text", radioDirectory, "to", "name", "radio_dir", "ya",
-    "ob", "text", teachingStem, "to", "name", "teaching_name", "ya",
-    "ob", "text", sheetStem, "to", "name", "song_name"
-  ], { cwd: repoRoot, label: "song sheet" });
-  await fs.access(words.sheetPath);
+  try {
+    await run(process.execPath, [
+      path.join(PYASH_ROOT, "command", "run_pya_program.mjs"),
+      example,
+      "ob", "text", topic, "to", "name", "topic", "ya",
+      "ob", "text", radioDirectory, "to", "name", "radio_dir", "ya",
+      "ob", "text", teachingStem, "to", "name", "teaching_name", "ya",
+      "ob", "text", sheetStem, "to", "name", "song_name",
+      ...(isNight ? ["ob", "num", String(wordBudget), "to", "name", "word_budget"] : [])
+    ], { cwd: repoRoot, label: "song sheet" });
+    await fs.access(words.sheetPath);
+  } catch (error) {
+    if (isNight) await fs.rm(words.sheetPath, { force: true });
+    throw error;
+  }
   return words.sheetPath;
 }
 
@@ -717,6 +756,17 @@ export async function produce({
     for (const item of queue) {
       const record = { topic: item.topic, engine: item.engine, channel: item.channel, status: "skipped", seeds: [], published: "" };
       const workflow = workflows[item.engine];
+      const ceiling = Number(durations[item.engine] ?? DEFAULT_DURATION_SECONDS);
+      const capacity = lyricCapacity({ bpm: item.bpm, maximumSeconds: ceiling });
+      const isNight = String(item.kind ?? "").toLowerCase() === "night";
+      const wordBudget = Math.min(220, capacity);
+      if (isNight && wordBudget < 190) {
+        record.status = "rejected";
+        record.note = `the night form needs at least 190 words of capacity; this channel can carry ${capacity}`;
+        log(record.note);
+        summary.songs.push(record);
+        continue;
+      }
       let sheetPath = "";
       try {
         sheetPath = await sheet({
@@ -727,6 +777,7 @@ export async function produce({
           own: item.own,
           cardDepth,
           kind: item.kind,
+          wordBudget,
           rebuild: Boolean(item.rebuild),
           log
         });
@@ -753,6 +804,32 @@ export async function produce({
         record.note = `the words of ${item.topic} are already sung by ${reused.folder}/${reused.filename}`
           + (reused.reason === "identical" ? "" : ` (${Math.round(reused.overlap * 100)}% of the words)`);
         log(record.note);
+        if (isNight) await archiveRejectedNightSheet({ sheetPath, radioDirectory: radio, reason: "words already sung", log });
+        summary.songs.push(record);
+        continue;
+      }
+      const nightStructure = isNight
+        ? verifySongStructure(written, { profile: "night", maxWords: wordBudget })
+        : null;
+      if (nightStructure && !nightStructure.ok) {
+        const reason = !nightStructure.ordered
+          ? "the night section order is invalid"
+          : nightStructure.missing.length
+            ? "the night sheet is missing a required section"
+            : "the night sheet is structurally invalid";
+        const detail = !nightStructure.wordCountValid
+          ? `${nightStructure.words} words; expected 190-${wordBudget}`
+          : !nightStructure.nightChorusValid
+            ? "the closing chorus must keep the first three lines and turn the fourth"
+            : !nightStructure.nightTagVocabularyValid
+              ? "section tags must use the exact night vocabulary"
+              : !nightStructure.nightSectionsValid
+                ? "the night sections miss their line or word targets"
+                : reason;
+        record.status = "rejected";
+        record.note = `the night sheet does not meet its lyric contract: ${detail}`;
+        log(record.note);
+        await archiveRejectedNightSheet({ sheetPath, radioDirectory: radio, reason: detail, log });
         summary.songs.push(record);
         continue;
       }
@@ -761,9 +838,10 @@ export async function produce({
       // is not a longer song: it is the same song crammed, because the length
       // is clamped to the ceiling when the render is made. So the words are
       // shortened to fit before anything is sung.
-      const ceiling = Number(durations[item.engine] ?? DEFAULT_DURATION_SECONDS);
-      const capacity = lyricCapacity({ bpm: item.bpm, maximumSeconds: ceiling });
-      const shaped = shortenSheet(written, { capacity });
+      const sheetWords = countSheetWords(written);
+      const shaped = isNight
+        ? { text: written, shape: "short", words: sheetWords, shortened: false, fit: sheetWords <= capacity }
+        : shortenSheet(written, { capacity });
       if (!shaped.fit) {
         record.status = "rejected";
         record.note = `the words of ${item.topic} do not fit its channel: ${shaped.words} words, and ${item.bpm || "base"} bpm sings ${capacity} in ${ceiling}s`;

@@ -87,6 +87,37 @@ async function makeStation(root, { lanes = ["dignity", "peace"], published = [],
   return radio;
 }
 
+function nightSheetFixture() {
+  const lineOf = (count, start) => {
+    const words = start.split(/\s+/u);
+    while (words.length < count) words.push("quietly");
+    return words.slice(0, count).join(" ");
+  };
+  const verse = [7, 7, 7, 7, 7, 7].map((count) => lineOf(count, "We rest")).join("\n");
+  const chorus = [
+    "We rest beneath the quiet stars",
+    lineOf(11, "Our hands"),
+    lineOf(11, "We listen"),
+    lineOf(12, "The room")
+  ].join("\n");
+  const closing = [
+    "We rest beneath the quiet stars",
+    lineOf(11, "Our hands"),
+    lineOf(11, "We listen"),
+    lineOf(9, "The dawn")
+  ].join("\n");
+  const bridge = [8, 8, 8, 8].map((count) => lineOf(count, "The still room")).join("\n");
+  const outro = [6, 6, 6].map((count) => lineOf(count, "We carry")).join("\n");
+  return [
+    `[Verse]\n${verse}`,
+    `[Verse]\n${verse}`,
+    `[Chorus]\n${chorus}`,
+    `[Bridge]\n${bridge}`,
+    `[Chorus]\n${closing}`,
+    `[Outro]\n${outro}`
+  ].join("\n\n");
+}
+
 async function writeName({ namePath, name = "We Carry the Light" }) {
   await fs.writeFile(namePath, `${name}\n`, "utf8");
   return namePath;
@@ -246,9 +277,8 @@ test("the producer fills the channel it is asked for", async () => {
 });
 
 test("the producer gives a slow channel the time its words need", async () => {
-  // The same words, sung in the day channel and in the night one. The night
-  // song must be the longer of the two: a hymn at 75 bpm does not sing a day
-  // song's words at a day song's pace.
+  // Equal-length, distinct sheets isolate the duration calculation: a generic
+  // slow channel must take longer than the day channel at the same word count.
   const lengths = {};
   for (const wanted of ["day", "night"]) {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "yiniana-producer-length-"));
@@ -257,7 +287,9 @@ test("the producer gives a slow channel the time its words need", async () => {
     // say nothing about the pace the channel sings at.
     // About 200 words: short enough for the slow channel to sing without the
     // words being shortened, so the length is the pace alone.
-    const verse = "We carry the light inside the room and wait for morning";
+    const verse = wanted === "day"
+      ? "We carry the light inside the room and wait for morning"
+      : "We keep the lantern low beside the window until dawn arrives";
     const lines = [];
     for (let index = 0; index < 18; index += 1) {
       if (index % 6 === 0) lines.push("[Verse]");
@@ -378,18 +410,21 @@ test("a sheet that repeats a published song is refused, not rendered", async () 
   const summary = await produce({
     repoRoot: root,
     lanesFile: "radio/topics.txt",
-    channels: channelsOf(),
+    channels: channelsOf([
+      "day | ace-step | 128 | - | *",
+      "night | night | 75 | plain Mennonite hymn | peace | night"
+    ].join("\n"), ["peace"]),
     channel: "night",
     engines: ["night"],
     workflows: { night: "audio_ace_step_1_5_xl_turbo" },
-    durations: { night: 175 },
+    durations: { night: 240 },
     catalogueDirectory: "radio/audio",
     radioDirectory: radio,
     seeds: 1,
     songsPerRun: 1,
     minRecovery: 10,
-    // The chain itself is not what this quiz tests; the guard is. The night
-    // lane produces the same words the day song already sings.
+    // The chain itself is not what this quiz tests; the guard is. This legacy
+    // sheet deliberately repeats the published day song and must be refused.
     sheet: async () => {
       const sheetPath = path.join(radio, "lyrics", "song-night-peace.txt");
       await fs.writeFile(sheetPath, sungWords, "utf8");
@@ -410,6 +445,10 @@ test("a sheet that repeats a published song is refused, not rendered", async () 
   assert.deepEqual(renders, [], "the render was never spent");
   assert.equal(summary.songs[0].status, "rejected", logs.join(" | "));
   assert.match(summary.songs[0].note, /already sung by/u);
+  const archived = await fs.readdir(path.join(radio, "experiments", "rejected-night-lyrics"));
+  assert.equal(archived.length, 1, "the duplicate sheet is kept for review and a later pass can write a fresh one");
+  assert.equal(await fs.readFile(path.join(radio, "experiments", "rejected-night-lyrics", archived[0]), "utf8"), sungWords);
+  await assert.rejects(fs.access(path.join(radio, "lyrics", "song-night-peace.txt")));
   await fs.rm(root, { recursive: true, force: true });
 });
 
@@ -555,6 +594,26 @@ test("the producer writes only the hymn when the radio already has the card", as
 
   const missingPath = path.join(radio, "lyrics", "teaching-peace.txt");
   assert.equal(await chooseSheetExample({ teachingPath: missingPath, cardDepth: "radio" }), SHEET_EXAMPLES.chain);
+
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("night songs always select their own refinery, whether or not a card exists", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "yiniana-producer-night-"));
+  const radio = await makeStation(root, { lanes: ["peace"] });
+  const teachingPath = path.join(radio, "lyrics", "teaching-night-peace.txt");
+  await fs.writeFile(teachingPath, "SEED CONCEPT\nWe rest in the quiet.\n\nCARDINAL TRAINING SENTENCE\nWe rest together.\n");
+
+  assert.equal(
+    await chooseSheetExample({ teachingPath, cardDepth: "radio", kind: "night" }),
+    SHEET_EXAMPLES.night,
+    "an existing night card still uses the night refinery"
+  );
+  assert.equal(
+    await chooseSheetExample({ teachingPath: path.join(radio, "lyrics", "teaching-night-missing.txt"), cardDepth: "radio", kind: "night" }),
+    SHEET_EXAMPLES.night,
+    "a new night card still uses the night refinery after the producer learns it"
+  );
 
   await fs.rm(root, { recursive: true, force: true });
 });
@@ -857,10 +916,9 @@ test("a station told to make no rebuilds still stops when the catalogue is full"
   await fs.rm(root, { recursive: true, force: true });
 });
 
-test("a night song is shortened to the words its channel can sing", async () => {
-  // A slow channel sings fewer words in the same time, so a day-length sheet is
-  // a sheet it must cram. The words are shortened before anything is rendered,
-  // and the full sheet is kept.
+test("a generic slow engine shortens an oversized reference sheet", async () => {
+  // This synthetic channel has no night lyric kind, so it still uses the shared
+  // hymn form and its ordinary section-pruning path.
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "yiniana-producer-"));
   const radio = await makeStation(root, { lanes: ["peace"], published: [] });
   const long = [
@@ -905,6 +963,95 @@ test("a night song is shortened to the words its channel can sing", async () => 
   // 240s at 75 bpm carries 253 words; this sheet has 50.
   assert.ok(summary.songs[0].sheetShape, "the shape the song was sung in is recorded");
   assert.equal(rendered.length, 1, "the song was sung");
+
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("the night refinery sheet is kept intact when it fits its own budget", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "yiniana-producer-night-"));
+  const radio = await makeStation(root, { lanes: ["peace"], published: [] });
+  const expected = nightSheetFixture();
+  const rendered = [];
+  const budgets = [];
+  const summary = await produce({
+    repoRoot: root,
+    lanesFile: "radio/topics.txt",
+    channels: channelsOf([
+      "day | ace-step | 128 | - | *",
+      "night | night | 75 | plain Mennonite hymn | peace | night"
+    ].join("\n"), ["peace"]),
+    channel: "night",
+    engines: ["night"],
+    workflows: { night: "audio_ace_step_1_5_xl_turbo" },
+    durations: { night: 240 },
+    catalogueDirectory: "radio/audio",
+    radioDirectory: radio,
+    seeds: 1,
+    songsPerRun: 1,
+    minRecovery: 10,
+    sheet: async ({ wordBudget }) => {
+      budgets.push(wordBudget);
+      const sheetPath = path.join(radio, "lyrics", "song-night-peace.txt");
+      await fs.writeFile(sheetPath, expected, "utf8");
+      return sheetPath;
+    },
+    render: async ({ outputPath, lyrics }) => {
+      rendered.push(lyrics);
+      await fs.writeFile(outputPath, syntheticMp3());
+      return outputPath;
+    },
+    score: async () => ({ percent: 40, hits: 40, total: 100, transcript: "words" }),
+    measure: async () => 75,
+    name: writeName,
+    publish: async ({ sourcePath, catalogueDirectory, filename }) =>
+      publishSong({ sourcePath, catalogueDirectory, filename })
+  });
+
+  assert.deepEqual(budgets, [220]);
+  assert.equal(summary.songs[0].status, "published");
+  assert.equal(summary.songs[0].sheetShape, "short");
+  assert.equal(rendered.length, 1);
+  assert.equal(rendered[0], expected, "the night sheet is not post-pruned");
+  await assert.rejects(fs.access(path.join(radio, "lyrics", "song-night-peace.full.txt")));
+
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("the night producer refuses a sheet that does not meet the night form", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "yiniana-producer-night-"));
+  const radio = await makeStation(root, { lanes: ["peace"], published: [] });
+  const sheetPath = path.join(radio, "lyrics", "song-night-peace.txt");
+  await fs.writeFile(sheetPath, "[Verse]\n" + Array.from({ length: 200 }, (_, index) => `word${index}`).join(" "), "utf8");
+
+  const summary = await produce({
+    repoRoot: root,
+    lanesFile: "radio/topics.txt",
+    channels: channelsOf([
+      "day | ace-step | 128 | - | *",
+      "night | night | 75 | plain Mennonite hymn | peace | night"
+    ].join("\n"), ["peace"]),
+    channel: "night",
+    engines: ["night"],
+    workflows: { night: "audio_ace_step_1_5_xl_turbo" },
+    durations: { night: 240 },
+    catalogueDirectory: "radio/audio",
+    radioDirectory: radio,
+    seeds: 1,
+    songsPerRun: 1,
+    minRecovery: 10,
+    render: async () => { throw new Error("an invalid night form must not render"); },
+    score: async () => ({ percent: 40, hits: 40, total: 100, transcript: "words" }),
+    measure: async () => 75,
+    name: writeName,
+    publish: async ({ sourcePath, catalogueDirectory, filename }) =>
+      publishSong({ sourcePath, catalogueDirectory, filename })
+  });
+
+  assert.equal(summary.songs[0].status, "rejected");
+  assert.match(summary.songs[0].note, /night sheet does not meet its lyric contract/u);
+  const archived = await fs.readdir(path.join(radio, "experiments", "rejected-night-lyrics"));
+  assert.equal(archived.length, 1, "the rejected sheet is preserved while the song slot is cleared");
+  assert.equal(await fs.readFile(path.join(radio, "experiments", "rejected-night-lyrics", archived[0]), "utf8"), "[Verse]\n" + Array.from({ length: 200 }, (_, index) => `word${index}`).join(" "));
 
   await fs.rm(root, { recursive: true, force: true });
 });

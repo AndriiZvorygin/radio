@@ -1,3 +1,4 @@
+from filename "./hymn_manuscript_core.pya" to name core be import do
 exists su name mind model ob text "qwen3.5:9b" be default ya
 su name mind configure be map def
   su name think ob bool lie ya
@@ -793,21 +794,21 @@ su name hymn hook pool retry fromindex num 0 toindex num 0 be ceremony def
   ob text "true" to name text hymn hook shape pass be text do
   ob name text hook out from text "/[\\r\\n`{}<>|]/" be resemble then
   ob text "false" to name text hymn hook shape pass be text do
-  su name hymn hook affirmative retry stage from text of ob of hook out to name text hymn hook affirmative pass be hymn positive language do
+  su name hymn hook affirmative retry stage from text of ob of hook out to name text hymn hook affirmative pass be core positive language do
   su name hymn hook source fit retry stage from text of ob of hymn source with text of ob of hook out to name text hymn hook source fit pass be hymn hook source fit do
   su name hymn hook copied pass ret
 prah
 
 su name hymn verse one imagery retry fromindex num 0 toindex num 0 be ceremony def
   ob name text verse one imagery pass be equally from text true then be depart do
-  su name verse one stage from text of ob of verse one request for name hymn verse one mind accordingto name hymn verse one checks to name text verse one out be hymn section verify do
+  su name verse one stage from text of ob of verse one request for name hymn verse one mind accordingto name hymn verse one checks to name text verse one out be core section verify do
   su name verse one imagery verify stage from text of ob of verse one out to name text verse one imagery pass be hymn imagery do
   su name verse one imagery pass ret
 prah
 
 su name hymn chorus hook retry fromindex num 0 toindex num 0 be ceremony def
   ob name text hymn chorus hook pass be equally from text true then be depart do
-  su name chorus stage from text of ob of chorus request for name hymn chorus mind accordingto name hymn chorus checks to name text chorus out be hymn section verify do
+  su name chorus stage from text of ob of chorus request for name hymn chorus mind accordingto name hymn chorus checks to name text chorus out be core section verify do
   ob text "node command/normalize_escaped_newlines.mjs" fromtext name chorus out to name text chorus out be command do
   su name hymn chorus hook verify stage be verify as wo phrase count atleast num 1 atmost num 2 from name text chorus out with name text hook out to name map hymn chorus hook verify do
   ob text of pass of hymn chorus hook verify to name text hymn chorus hook pass be text do
@@ -835,7 +836,7 @@ su name hymn sheet assemble to name text sheet out be ceremony def
 prah
 
 su name hymn final chorus build from text chorus with text request to name text final chorus out be ceremony def
-  su name final chorus line stage from text of with of this for name hymn final chorus line mind accordingto name hymn final chorus line checks to name text final chorus line out be hymn section verify do
+  su name final chorus line stage from text of with of this for name hymn final chorus line mind accordingto name hymn final chorus line checks to name text final chorus line out be core section verify do
   ob text "node command/normalize_escaped_newlines.mjs" fromtext name final chorus line out to name text final chorus line clean be command do
   ob name text final chorus line clean by wo newline to name vec text final chorus line vec be distribute do
   su name final chorus line first stage ob name final chorus line vec at num 0 be read to name text final chorus line out do
@@ -856,14 +857,14 @@ prah
 
 su name hymn verse three imagery retry fromindex num 0 toindex num 0 be ceremony def
   ob name text verse three imagery pass be equally from text true then be depart do
-  su name verse three stage from text of ob of verse three request for name hymn verse three mind accordingto name hymn verse three checks to name text verse three out be hymn section verify do
+  su name verse three stage from text of ob of verse three request for name hymn verse three mind accordingto name hymn verse three checks to name text verse three out be core section verify do
   su name verse three imagery verify stage from text of ob of verse three out to name text verse three imagery pass be hymn imagery do
   su name verse three imagery pass ret
 prah
 
 su name hymn verse two imagery retry fromindex num 0 toindex num 0 be ceremony def
   ob name text verse two imagery pass be equally from text true then be depart do
-  su name verse two stage from text of ob of verse two request for name hymn verse two mind accordingto name hymn verse two checks to name text verse two out be hymn section verify do
+  su name verse two stage from text of ob of verse two request for name hymn verse two mind accordingto name hymn verse two checks to name text verse two out be core section verify do
   su name verse two imagery verify stage from text of ob of verse two out to name text verse two imagery pass be hymn imagery do
   su name verse two imagery pass ret
 prah
@@ -878,7 +879,7 @@ prah
 su name hymn manuscript draft checked from text source with text hook hint to name text manuscript out be ceremony def
   su name source stage ob text of from of this to name text hymn source be text do
   su name hook hint stage ob text of with of this to name text hymn hook hint be text do
-  su name hymn source brief stage from text of ob of hymn source to name text hymn source brief be hymn source analysis do
+  su name hymn source brief stage from text of ob of hymn source to name text hymn source brief be core source analysis do
   su name hymn hook source stage from text of ob of hymn source to name text hymn hook source be hymn hook source focus do
   su name hymn hook pool stage from text of ob of hymn hook source to name text hymn hook candidates raw out be hymn hook pool fill do
   su name hymn hook sieve stage from text of ob of hymn hook source with text of ob of hymn hook candidates raw out to name text hymn hook candidates out be hymn hook sieve do
@@ -897,7 +898,7 @@ su name hymn manuscript draft checked from text source with text hook hint to na
   ob text "true" to name text hymn hook shape pass be text do
   ob name text hook out from text "/[\\r\\n`{}<>|]/" be resemble then
   ob text "false" to name text hymn hook shape pass be text do
-  su name hymn hook affirmative final stage from text of ob of hook out to name text hymn hook affirmative pass be hymn positive language do
+  su name hymn hook affirmative final stage from text of ob of hook out to name text hymn hook affirmative pass be core positive language do
   su name hymn hook source final stage from text of ob of hymn source with text of ob of hook out to name text hymn hook source fit pass be hymn hook source fit do
   ob name text hymn hook shape pass be equally from text false then
   ob text "hymn hook shape defective" to name text hymn hook shape note be text do
@@ -909,7 +910,7 @@ su name hymn manuscript draft checked from text source with text hook hint to na
 
   su name verse one request begin stage ob text "TARGET_WORDS: 44-56\nSECTION_ROLE: CONCEPT_OPENING\nFORMAT: RHYMING_COUPLETS\nRHYME_SCHEME: AABB\nSOURCE BRIEF:\n" to name text verse one request be text do
   su name verse one request source stage ob name text hymn source brief to name verse one request be plus do
-  su name verse one stage from text of ob of verse one request for name hymn verse one mind accordingto name hymn verse one checks to name text verse one out be hymn section verify do
+  su name verse one stage from text of ob of verse one request for name hymn verse one mind accordingto name hymn verse one checks to name text verse one out be core section verify do
   su name verse one imagery verify stage from text of ob of verse one out to name text verse one imagery pass be hymn imagery do
   ob name text verse one imagery pass be equally from text false then
   fromindex num 1 toindex num 3 to name text verse one imagery pass be hymn verse one imagery retry do
@@ -921,7 +922,7 @@ su name hymn manuscript draft checked from text source with text hook hint to na
   su name verse two request source header stage ob text "\n\nSOURCE BRIEF:\n" to name verse two request be plus do
   su name verse two request source stage ob name text hymn source brief to name verse two request be plus do
   su name verse two request job stage ob text "\n\nWrite a new verse: four fresh lines on a different aspect of the teaching. No line may repeat the prior segment.\n" to name verse two request be plus do
-  su name verse two stage from text of ob of verse two request for name hymn verse two mind accordingto name hymn verse two checks to name text verse two out be hymn section verify do
+  su name verse two stage from text of ob of verse two request for name hymn verse two mind accordingto name hymn verse two checks to name text verse two out be core section verify do
   su name verse two imagery verify stage from text of ob of verse two out to name text verse two imagery pass be hymn imagery do
   ob name text verse two imagery pass be equally from text false then
   fromindex num 1 toindex num 3 to name text verse two imagery pass be hymn verse two imagery retry do
@@ -936,7 +937,7 @@ su name hymn manuscript draft checked from text source with text hook hint to na
   su name chorus request verse one stage ob name text verse one out to name chorus request be plus do
   su name chorus request verse two header stage ob text "\n\nVERSE 2:\n" to name chorus request be plus do
   su name chorus request verse two stage ob name text verse two out to name chorus request be plus do
-  su name chorus stage from text of ob of chorus request for name hymn chorus mind accordingto name hymn chorus checks to name text chorus out be hymn section verify do
+  su name chorus stage from text of ob of chorus request for name hymn chorus mind accordingto name hymn chorus checks to name text chorus out be core section verify do
   ob text "node command/normalize_escaped_newlines.mjs" fromtext name chorus out to name text chorus out be command do
   su name hymn chorus hook verify stage be verify as wo phrase count atleast num 1 atmost num 2 from name text chorus out with name text hook out to name map hymn chorus hook verify do
   ob text of pass of hymn chorus hook verify to name text hymn chorus hook pass be text do
@@ -955,7 +956,7 @@ su name hymn manuscript draft checked from text source with text hook hint to na
   su name verse three request source header stage ob text "\n\nSOURCE BRIEF:\n" to name verse three request be plus do
   su name verse three request source stage ob name text hymn source brief to name verse three request be plus do
   su name verse three request job stage ob text "\n\nWrite a new verse: four fresh lines on a third aspect of the teaching. No line may repeat the prior segment.\n" to name verse three request be plus do
-  su name verse three stage from text of ob of verse three request for name hymn verse three mind accordingto name hymn verse three checks to name text verse three out be hymn section verify do
+  su name verse three stage from text of ob of verse three request for name hymn verse three mind accordingto name hymn verse three checks to name text verse three out be core section verify do
   su name verse three imagery verify stage from text of ob of verse three out to name text verse three imagery pass be hymn imagery do
   ob name text verse three imagery pass be equally from text false then
   fromindex num 1 toindex num 3 to name text verse three imagery pass be hymn verse three imagery retry do
@@ -972,7 +973,7 @@ su name hymn manuscript draft checked from text source with text hook hint to na
   su name bridge request verse three stage ob name text verse three out to name bridge request be plus do
   su name bridge request source header stage ob text "\n\nSOURCE BRIEF:\n" to name bridge request be plus do
   su name bridge request source stage ob name text hymn source brief to name bridge request be plus do
-  su name bridge stage from text of ob of bridge request for name hymn bridge mind accordingto name hymn bridge checks to name text bridge out be hymn section verify do
+  su name bridge stage from text of ob of bridge request for name hymn bridge mind accordingto name hymn bridge checks to name text bridge out be core section verify do
 
   su name final chorus request begin stage ob text "TARGET_WORDS: 10-14\nSECTION_ROLE: MEMORY_ANCHOR_ESCALATION\nFORMAT: SINGLE_LINE\nTHE CHORUS:\n" to name text final chorus request be text do
   su name final chorus request chorus stage ob name text chorus out to name final chorus request be plus do
@@ -991,7 +992,7 @@ su name hymn manuscript draft checked from text source with text hook hint to na
   su name outro request bridge stage ob name text bridge out to name outro request be plus do
   su name outro request source header stage ob text "\n\nSOURCE BRIEF:\n" to name outro request be plus do
   su name outro request source stage ob name text hymn source brief to name outro request be plus do
-  su name outro stage from text of ob of outro request for name hymn outro mind accordingto name hymn outro checks to name text outro out be hymn section verify do
+  su name outro stage from text of ob of outro request for name hymn outro mind accordingto name hymn outro checks to name text outro out be core section verify do
 
   su name hymn sheet stage to name text hymn out be hymn sheet assemble do
   ob text "node command/normalize_escaped_newlines.mjs" fromtext name hymn out to name text hymn out be command do
@@ -1018,7 +1019,7 @@ su name hymn source thrust retry fromindex num 0 toindex num 0 be ceremony def
   ob name text hymn source thrust pass be equally from text true then
   ob name text hymn goal state pass be equally from text true then be depart do
   su name hymn draft retry stage from text of ob of hymn script source with text of ob of hymn script hook hint to name text manuscript out be hymn manuscript draft checked do
-  su name hymn goal state retry stage from text of ob of manuscript out to name text hymn goal state pass be hymn positive language do
+  su name hymn goal state retry stage from text of ob of manuscript out to name text hymn goal state pass be core positive language do
   su name hymn source thrust verify retry stage from text of ob of hymn script source with text of ob of manuscript out to name text hymn source thrust pass be hymn source thrust do
 prah
 
@@ -1026,7 +1027,7 @@ su name hymn manuscript from text source to name text manuscript out be ceremony
   su name script source stage ob text of from of this to name text hymn script source be text do
   ob text "" to name text hymn script hook hint be text do
   su name hymn draft stage from text of ob of hymn script source with text of ob of hymn script hook hint to name text manuscript out be hymn manuscript draft checked do
-  su name hymn goal state verify stage from text of ob of manuscript out to name text hymn goal state pass be hymn positive language do
+  su name hymn goal state verify stage from text of ob of manuscript out to name text hymn goal state pass be core positive language do
   su name hymn source thrust verify stage from text of ob of hymn script source with text of ob of manuscript out to name text hymn source thrust pass be hymn source thrust do
   fromindex num 1 toindex num 3 be hymn source thrust retry do
   ob name text hymn goal state pass be equally from text false then
@@ -1042,7 +1043,7 @@ su name hymn manuscript from text source with text hook hint to name text manusc
   su name script hook hint stage ob text of with of this to name text hymn script hook hint be text do
 
   su name hymn draft stage from text of ob of hymn script source with text of ob of hymn script hook hint to name text manuscript out be hymn manuscript draft checked do
-  su name hymn goal state verify stage from text of ob of manuscript out to name text hymn goal state pass be hymn positive language do
+  su name hymn goal state verify stage from text of ob of manuscript out to name text hymn goal state pass be core positive language do
   su name hymn source thrust verify stage from text of ob of hymn script source with text of ob of manuscript out to name text hymn source thrust pass be hymn source thrust do
   fromindex num 1 toindex num 3 be hymn source thrust retry do
   ob name text hymn goal state pass be equally from text false then

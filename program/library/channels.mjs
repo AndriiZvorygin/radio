@@ -8,7 +8,7 @@ import fs from "node:fs/promises";
 //
 // A channel is one line of radio/channels.txt:
 //
-//   <name> | <engine> | <bpm> | <style> | <lane>, <lane>, ...
+//   <name> | <engine> | <bpm> | <style> | <lane>, <lane>, ... | <kind>
 //
 // The name is what a listener asks for: the stream of a channel is
 // /<name>.mp3, a plain mp3 that any player can open. The engine is the voice
@@ -44,10 +44,9 @@ export function parseChannels(text) {
       style: !style || style === "-" ? "" : style,
       lanes: lanes && lanes !== "*" ? lanes.split(",").map((lane) => lane.trim()).filter(Boolean) : [],
       everyLane: lanes === "*",
-      // What kind of song the channel sings. A channel of the Christian
-      // programme sings every lane as a Christian song: the words name Jesus or
-      // carry scripture, and the parting line is his love. A channel without a
-      // kind is the house's ordinary programme.
+      // The lyric contract this channel uses. Christian and night channels
+      // select their own refiners; a channel without a kind is the ordinary
+      // house programme.
       kind: String(kind ?? "").trim().toLowerCase() || "song"
     });
   }

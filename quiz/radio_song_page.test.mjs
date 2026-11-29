@@ -65,10 +65,10 @@ test("a card that is not there leaves the lesson empty, not undefined", () => {
 });
 
 test("two songs of one lane do not share a page", () => {
-  // The day song and the night song of a lane sing the same words and are named
-  // the same, so the name alone is not an address: the voice keeps them apart.
+  // The day and night songs have their own words and titles. Their filenames
+  // still keep their pages distinct when a title happens to be reused.
   const day = songSlug({ filename: "ace-step-acceptance.mp3", title: "Welcome Love and Understanding" });
-  const night = songSlug({ filename: "night-acceptance.mp3", title: "Welcome Love and Understanding" });
+  const night = songSlug({ filename: "night-acceptance.mp3", title: "The Quiet Holds Us" });
   assert.notEqual(day, night, "a named day song and a named night song have different pages");
 });
 
