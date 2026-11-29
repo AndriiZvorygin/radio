@@ -1,8 +1,7 @@
 from filename "../module/radio_video.pya" to name radio video be import do
 
-su name video proof run be refinery def
-  su name video proof stage from text "christian-delusion" with text "proof" to name text video proof result be radio video run do
-  ob name text video proof result be write do
+su name video preview run be refinery def
+  su name video preview step be radio video preview do
 prah
 
-from name video proof run be refinery do
+from name video preview run be refinery do

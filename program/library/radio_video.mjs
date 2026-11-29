@@ -38,7 +38,7 @@ export function buildVideoTimeline(cuts = [], durationSeconds) {
   }
 
   return rows.map((row, index) => {
-    const since = index === 0 ? 0 : row.since;
+    const since = row.since;
     const until = index + 1 < rows.length ? rows[index + 1].since : duration;
     if (until <= since) throw new Error(`video timeline has no playable duration at cut ${row.index}`);
     return {
@@ -62,22 +62,28 @@ export function chooseProofCuts(cuts = [], positions = [0, 0.36, 0.72]) {
   return [...selected].sort((a, b) => a - b).map(index => cuts[index]);
 }
 
-export function buildCharacterEditPrompt({ lyric = "", sceneDescription = "", identityLocks = [], wardrobe = "", imageStyle = "" } = {}) {
+export function buildCharacterEditPrompt({ lyric = "", sceneDescription = "", identityLocks = [], wardrobe = "", imageStyle = "", hasIdentityReference = false } = {}) {
   const lockText = (Array.isArray(identityLocks) ? identityLocks : [])
     .map(value => String(value ?? "").trim())
     .filter(Boolean)
-    .join("; ");
+    .join("; ")
+    .replace(/\bfrom the source image\b/giu, hasIdentityReference ? "from Image 2" : "from the input image")
+    .replace(/\bsource image\b/giu, hasIdentityReference ? "Image 2" : "input image");
   const lyricText = String(lyric ?? "").replace(/\s+/g, " ").trim();
   const sceneText = String(sceneDescription ?? "").replace(/\s+/g, " ").trim();
   if (!lyricText && !sceneText) throw new Error("character edit prompt requires a lyric or scene description");
   const wardrobeText = String(wardrobe ?? "").replace(/\s+/g, " ").trim();
   return [
-    "Edit the input image into a 16:9 landscape music-video still.",
+    hasIdentityReference
+      ? "Create a 16:9 landscape music-video still. Image 1 is the authoritative base photograph; preserve the woman's head, face, hair, accessories, head angle, crop, and position exactly as shown. Image 2 is a high-resolution identity check for this same woman; use it to reinforce her exact likeness, never its background or portrait crop. Replace the plain background with the requested environment and change only her visible clothing and small shoulder or arm gestures. Do not widen, zoom out, or reconstruct her face. Depict her once."
+      : "Edit the input image into a 16:9 landscape music-video still.",
     lyricText ? `The current lyric moment is: ${lyricText}.` : "",
     sceneText ? `Show this planned scene: ${sceneText}` : "",
-    "Use the input image as the single authoritative character identity. Preserve the exact same adult woman, face, facial proportions, eyes, skin tone, age, and recognizable likeness. Preserve these identity details: " + (lockText || "all visible features from the source image") + ".",
-    wardrobeText ? `Keep her established outfit consistent: ${wardrobeText}.` : "Keep her established outfit consistent with the input image.",
-    "Change only the pose, camera framing, environment, and lighting needed for this scene. Do not substitute, beautify, or redesign the character.",
+    hasIdentityReference
+      ? `Preserve the woman's exact face from Image 1, cross-checked against Image 2: keep her facial proportions, eyes, nose, lips, skin tone, age, and recognizable likeness unchanged. Keep her long black hair and neon green streak, the indigo eye-shaped hair clip, and the black headset microphone visible and unchanged. Preserve these identity details: ${lockText || "her visible identity and accessories from Image 1 and Image 2"}. Do not redraw, substitute, beautify, blur, turn, cover, obscure, remove, or redesign her face, hair, or accessories. Keep both hands below her chin.`
+      : "Use the input image as the single authoritative character identity. Preserve the exact same adult woman, face, facial proportions, eyes, skin tone, age, and recognizable likeness. Preserve these identity details: " + (lockText || "all visible features from the input image") + ".",
+    wardrobeText ? `Dress her in this established outfit: ${wardrobeText}.` : "Keep her established outfit consistent with the input image.",
+    "Keep the Image 1 head-and-shoulders composition and face size; do not change the camera distance or angle. Keep her head and face at least one third of the frame height, with the eyes, green streak, hair clip, and headset microphone sharp, visible, and unobstructed. Keep her face in crisp focus with natural skin texture; reserve atmospheric softness for the background. Show the scene through the setting and her small upper-body action, not by shrinking or covering her face.",
     String(imageStyle ?? "").trim()
   ].filter(Boolean).join(" ");
 }
@@ -96,12 +102,42 @@ export function buildDenseScenePromptInstruction({ character = "Yiniana", identi
     `Keep these character details stable: ${identityText || "the exact identity in the reference image"}.`,
     wardrobeText ? `Keep this wardrobe consistent: ${wardrobeText}.` : "Keep the wardrobe consistent with the reference image.",
     styleText ? `Visual style: ${styleText}.` : "Use grounded photorealistic imagery and natural materials.",
-    "Vary her actions and framing across cuts: let her walk, turn, reach, gesture, interact with a prop, or direct her gaze toward different parts of the scene; avoid static posing. Do not describe facial expressions or singing motion in the still prompt.",
+    "Vary her actions across cuts with a shoulder turn, gaze shift, or hand gesture near chest level; keep every action legible in a close or waist-up frame. Do not choose full-body movement, hands near her face, or props that cover her eyes, hair accessories, or headset. Do not describe facial expressions or singing motion in the still prompt.",
     "Use visual metaphors for abstract lyrics. Avoid static posing, fashion/editorial framing, visible text, titles, logos, and watermarks. Output only the four-sentence prompt."
   ].join(" ");
 }
 
-export function buildLtxScenePrompt({ cut = {}, sceneDescription = "", identityLocks = [], wardrobe = "" } = {}) {
+export function buildDenseMotionPromptInstruction({ character = "Yiniana", identityLocks = [], wardrobe = "" } = {}) {
+  const identityText = (Array.isArray(identityLocks) ? identityLocks : [])
+    .map(value => String(value ?? "").trim())
+    .filter(Boolean)
+    .join("; ");
+  const wardrobeText = String(wardrobe ?? "").replace(/\s+/g, " ").trim();
+  return [
+    `You are the motion choreographer for a short music-video clip starring ${String(character || "Yiniana").trim()}. Inspect the attached edited still itself before planning motion.`,
+    "Use the visible pose, framing, setting, light, and objects as the physical evidence for what can move. Let current_cut and scene_plan decide what she does; use previous_cut, next_cut, and full_script only to shape continuity and contrast.",
+    "Write one specific continuous action sequence in 35 to 70 words. Describe an observable change from the clip's opening through its middle to its ending, including how she physically interacts with something visible in the still. Add one motivated camera move that follows or reveals that action.",
+    "Do not give a menu of possible movements, generic advice, a static pose, scene changes, or newly invented props, people, wardrobe, or locations. Keep her identity and clothing stable; use these locks: " + (identityText || "the exact identity in the attached still") + ".",
+    wardrobeText ? `Preserve this wardrobe: ${wardrobeText}.` : "Preserve the wardrobe visible in the attached still.",
+    "Return only the motion direction. Do not describe facial features, facial expressions, mouth, lips, teeth, smiling, laughter, singing, dialogue, titles, or visible text; a separate fixed instruction handles singing.",
+    "Make the physical action and its progression specific to this lyric, this image, and this scene plan."
+  ].join(" ");
+}
+
+export function validateMotionPrompt(value) {
+  const prompt = String(value ?? "").replace(/\s+/g, " ").trim();
+  if (!prompt) throw new Error("vision motion prompt is empty");
+  const words = prompt.match(/[\p{L}\p{N}'’-]+/gu) ?? [];
+  if (words.length < 20 || words.length > 100) {
+    throw new Error(`vision motion prompt must contain 20 to 100 words, received ${words.length}`);
+  }
+  if (/\b(?:mouth|lips|teeth|smiles?|smiling|grins?|grinning|laughs?|laughing|expression|sing|sings|singing)\b/iu.test(prompt)) {
+    throw new Error("vision motion prompt contains an expression or singing cue reserved for the fixed lip-sync instruction");
+  }
+  return prompt;
+}
+
+export function buildLtxScenePrompt({ cut = {}, sceneDescription = "", motionDescription = "", identityLocks = [], wardrobe = "", includeSingingCue = true } = {}) {
   const identityText = (Array.isArray(identityLocks) ? identityLocks : [])
     .map(value => String(value ?? "").trim())
     .filter(Boolean)
@@ -115,14 +151,19 @@ export function buildLtxScenePrompt({ cut = {}, sceneDescription = "", identityL
     .join(" ")
     .replace(/\s+/g, " ")
     .trim();
+  const motionText = String(motionDescription ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
   return [
     "Create a photorealistic music-video shot of the exact same woman shown in the supplied first frame.",
     lyric ? `Illustrate this lyric moment: ${lyric}.` : "Continue the music-video moment shown in the supplied first frame.",
-    sceneText ? `Continue the planned scene: ${sceneText}` : "Continue the visual moment shown in the supplied first frame.",
-    "The woman opens her mouth and sings in sync with the supplied song audio.",
+    motionText
+      ? `Animate this image-specific action sequence: ${motionText}`
+      : (sceneText ? `Continue the planned scene: ${sceneText}` : "Continue the visual moment shown in the supplied first frame."),
+    ...(includeSingingCue ? ["The woman opens her mouth and sings in sync with the supplied song audio."] : []),
     identityText ? `Preserve her face, facial proportions, age, skin tone, hairstyle and accessories: ${identityText}.` : "Preserve her face, appearance, and identity from the supplied first frame.",
     wardrobeText ? `Keep her established wardrobe stable: ${wardrobeText}.` : "Keep her established wardrobe stable.",
-    "Use natural movement and coherent hands; vary gaze direction, walking, turning, gestures, and prop interaction across cuts. Do not add dialogue, titles, or lyrics as visible text."
+    "Keep this as one continuous shot with coherent body motion and hands. Do not add dialogue, titles, or lyrics as visible text."
   ].join(" ");
 }
 
@@ -156,12 +197,14 @@ function nextGraphId(graph) {
 
 export function buildQwenImageEditPromptGraph(workflowPrompt, {
   imageName,
+  identityImageName = "",
   prompt,
   negativePrompt = "",
   filenamePrefix,
   seed = 1,
   steps = 20,
   cfg = 4,
+  loraStrength = 1,
   sampler = "euler",
   scheduler = "simple",
   modelFile = "qwen_image_edit_2511_int8_convrot.safetensors",
@@ -173,6 +216,9 @@ export function buildQwenImageEditPromptGraph(workflowPrompt, {
   if (!String(filenamePrefix ?? "").trim()) throw new Error("Qwen image edit requires an output prefix");
   for (const [name, value] of Object.entries({ steps, cfg })) {
     if (!Number.isFinite(Number(value)) || Number(value) <= 0) throw new Error(`Qwen image edit ${name} must be positive`);
+  }
+  if (!Number.isFinite(Number(loraStrength)) || Number(loraStrength) < 0) {
+    throw new Error("Qwen image edit LoRA strength must be zero or positive");
   }
 
   const graph = structuredClone(workflowPrompt ?? {});
@@ -199,9 +245,35 @@ export function buildQwenImageEditPromptGraph(workflowPrompt, {
   const imageNodeId = nextGraphId(graph);
   graph[imageNodeId] = { class_type: "LoadImage", inputs: { image: String(imageName) } };
   graphNode(graph, scaleId, "FluxKontextImageScale").inputs.image = [imageNodeId, 0];
+  if (String(identityImageName ?? "").trim()) {
+    const identityNodeId = nextGraphId(graph);
+    graph[identityNodeId] = { class_type: "LoadImage", inputs: { image: String(identityImageName) } };
+    positiveNode.inputs.image2 = [identityNodeId, 0];
+    negativeNode.inputs.image2 = [identityNodeId, 0];
+  }
   graphNode(graph, loadModelId, "UNETLoader").inputs.unet_name = String(modelFile);
   graphNode(graph, loadClipId, "CLIPLoader").inputs.clip_name = String(clipFile);
   graphNode(graph, loadVaeId, "VAELoader").inputs.vae_name = String(vaeFile);
+  for (const [loraId, loraNode] of Object.entries(graph)) {
+    if (loraNode?.class_type !== "LoraLoaderModelOnly") continue;
+    if (Number(loraStrength) > 0) {
+      loraNode.inputs.strength_model = Number(loraStrength);
+      continue;
+    }
+    const modelInput = loraNode.inputs?.model;
+    if (!Array.isArray(modelInput) || modelInput.length < 2 || typeof modelInput[0] !== "string") {
+      throw new Error(`Qwen image edit LoRA node ${loraId} is missing its upstream model`);
+    }
+    for (const node of Object.values(graph)) {
+      if (node === loraNode) continue;
+      for (const [name, value] of Object.entries(node?.inputs ?? {})) {
+        if (Array.isArray(value) && value.length >= 2 && value[0] === loraId) {
+          node.inputs[name] = [...modelInput];
+        }
+      }
+    }
+    delete graph[loraId];
+  }
   samplerNode.inputs.seed = Math.max(0, Math.floor(Number(seed)));
   samplerNode.inputs.steps = Math.floor(Number(steps));
   samplerNode.inputs.cfg = Number(cfg);

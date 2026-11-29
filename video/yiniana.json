@@ -1,15 +1,17 @@
 {
   "character": "Yiniana",
-  "promptVersion": 2,
+  "promptVersion": 8,
   "comfyModelRoot": "~/services/comfyui/comfyui/models",
   "identityImage": "~/Downloads/Krea2_turbo_00046_.png",
+  "sceneCanvasImage": "~/Music/claudia/images/Yiniana_1360x752.png",
+  "motionModel": "qwen3.5:9b",
   "identityLocks": [
     "the exact face and facial proportions from the source image",
     "long black hair with the neon green streak",
     "the indigo eye-shaped hair clip",
     "the headset microphone"
   ],
-  "wardrobe": "a white iridescent gown with sheer mesh sleeves; in explicitly sacred or ceremonial scenes, a flowing white himation draped over her shoulders",
+  "wardrobe": "a structured high-fashion gown of opaque pearlescent iridescent white fabric with subtle nebula-like color shifts, a high architectural collar, long fitted sleeves with sheer translucent nano-mesh panels, and sharp clean seams; a sheer structured nano-mesh cape anchored at the shoulders and falling behind her",
   "imageEdit": {
     "backend": "qwen-image-edit-2511",
     "profileName": "image_qwen_image_edit_2511_int8",
@@ -18,6 +20,7 @@
     "clipFile": "qwen_2.5_vl_7b_fp8_scaled.safetensors",
     "vaeFile": "qwen_image_vae.safetensors",
     "loraFile": "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors",
+    "loraStrength": 0,
     "width": 1280,
     "height": 720,
     "steps": 40,
@@ -40,8 +43,8 @@
       "audio": "460"
     }
   },
-  "proofCutPositions": [0, 0.36, 0.72],
+  "proofCutPositions": [0],
   "heading": "Compassion Dissolves Fear",
-  "imageStyle": "Photorealistic music-video still, natural skin texture, expressive but recognizable face, cinematic practical lighting, real locations and materials.",
+  "imageStyle": "Photorealistic music-video still, natural skin texture, cinematic practical lighting, real locations and materials.",
   "negativePrompt": "different person, altered face, changed facial proportions, short hair, missing green streak, missing eye-shaped hair clip, missing headset microphone, unrelated outfit, text, logo, watermark, extra fingers, malformed hands, duplicate person"
 }

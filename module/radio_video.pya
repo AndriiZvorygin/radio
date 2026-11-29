@@ -1,11 +1,13 @@
-su name radio video run from text song id with text mode to name text output be ceremony def
-  ob text "node world/house/radio/command/yiniana_video.mjs " to name text radio video command be text do
-  ob name text song id to name radio video command be plus do
-  ob text " " to name radio video command be plus do
-  ob name text mode to name radio video command be plus do
-
-  su name radio video stage ob name text radio video command be command do
-  su name radio video stage ret
+su name radio video preview be ceremony def
+  ob text "node world/house/radio/command/yiniana_video.mjs christian-delusion proof" be command do
+  su name result ret
 prah
 
-exists su name radio video run be export ya
+exists su name radio video preview be export ya
+
+su name radio video create be ceremony def
+  ob text "node world/house/radio/command/yiniana_video.mjs christian-delusion render" be command do
+  su name result ret
+prah
+
+exists su name radio video create be export ya

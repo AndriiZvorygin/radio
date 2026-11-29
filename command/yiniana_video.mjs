@@ -16,6 +16,7 @@ import { requestManagedOllamaChat, resolveGpuHousekeeperUrl, submitManagedGpuJob
 import { HOUSE_ROOT, PYASH_ROOT } from "../program/library/roots.mjs";
 import {
   buildCharacterEditPrompt,
+  buildDenseMotionPromptInstruction,
   buildDenseScenePromptInstruction,
   buildLtxScenePrompt,
   buildLtxScenePromptGraph,
@@ -25,7 +26,8 @@ import {
   collectComfyMedia,
   expandHomePath,
   missingModelFiles,
-  restoreComfyWidgetInputs
+  restoreComfyWidgetInputs,
+  validateMotionPrompt
 } from "../program/library/radio_video.mjs";
 
 const PROFILE_PATH = path.join(HOUSE_ROOT, "video", "yiniana.json");
@@ -117,10 +119,12 @@ async function hashFile(hash, filename) {
   hash.update(await fs.readFile(filename));
 }
 
-async function buildRunRoot({ songId, sourceImage, alignedSrt, audioPath, profile }) {
+async function buildRunRoot({ songId, sourceImage, sceneCanvasImage, alignedSrt, audioPath, profile }) {
   const hash = crypto.createHash("sha256");
-  hash.update(JSON.stringify(profile));
+  const visualProfile = Object.fromEntries(Object.entries(profile).filter(([key]) => key !== "motionModel"));
+  hash.update(JSON.stringify(visualProfile));
   await hashFile(hash, sourceImage);
+  await hashFile(hash, sceneCanvasImage);
   await hashFile(hash, alignedSrt);
   await hashFile(hash, audioPath);
   return path.join(HOUSE_ROOT, "artifacts", "radio-video", songId, hash.digest("hex").slice(0, 14));
@@ -255,6 +259,32 @@ async function callManagedPromptMind({ host, model, systemPrompt, cutText }) {
   return prompt;
 }
 
+async function callManagedVisionMind({ host, model, systemPrompt, context, imagePath }) {
+  const managerUrl = resolveGpuHousekeeperUrl({
+    managerUrl: process.env.PYA_GPU_HOUSEKEEPER_URL || "",
+    ollamaUrl: host
+  });
+  const image = (await fs.readFile(imagePath)).toString("base64");
+  const response = await requestManagedOllamaChat({
+    model,
+    messages: [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: context, images: [image] }
+    ],
+    think: false,
+    keepAlive: 300,
+    options: { temperature: 0.25, num_predict: 180 },
+    ollamaUrl: host,
+    managerUrl,
+    requireManager: true,
+    allowDirect: false,
+    env: { ...process.env, PYA_GPU_MANAGER_REQUIRED: "true", PYA_GPU_MANAGER_ALLOW_DIRECT: "false" }
+  });
+  const prompt = cleanPrompt(response?.message?.content ?? response?.response ?? "");
+  if (!prompt) throw new Error("Housekeeper vision motion request returned no prompt text");
+  return prompt;
+}
+
 function densePromptPacketTemplate() {
   return [
     "instruction: [[instruction]]",
@@ -323,6 +353,87 @@ async function promptSceneCuts({ songId, timeline, selectedCuts, profile, runRoo
   return new Map(Object.entries(saved).map(([index, entry]) => [Number(index), String(entry?.prompt ?? "")]));
 }
 
+async function planVisionMotionPrompts({ songId, timeline, selectedCuts, profile, scenePrompts, imageFiles, host, runRoot }) {
+  const filename = path.join(runRoot, "motion-prompts.json");
+  let saved = {};
+  if (fsSync.existsSync(filename)) {
+    const document = await readJson(filename);
+    if (document?.scenes && typeof document.scenes === "object") saved = document.scenes;
+  }
+  const promptCuts = timeline.map(cut => ({ ...cut, obText: cut.text }));
+  const fullScript = buildDistinctFullScript(promptCuts);
+  const instruction = buildDenseMotionPromptInstruction({
+    character: profile.character,
+    identityLocks: profile.identityLocks,
+    wardrobe: profile.wardrobe
+  });
+  const model = profile.motionModel || "qwen3.5:9b";
+  const history = [];
+
+  for (const cut of selectedCuts) {
+    const key = String(cut.index);
+    const imagePath = imageFiles.get(cut.index);
+    if (!imagePath || !fsSync.existsSync(imagePath)) throw new Error(`vision motion planning is missing the edited image for cut ${cut.index}`);
+    const scenePlan = String(scenePrompts.get(cut.index) || "").trim();
+    const imageBytes = await fs.readFile(imagePath);
+    const imageHash = crypto.createHash("sha256").update(imageBytes).digest("hex");
+    const prior = saved[key];
+    if (prior && prior.model === model && prior.lyric === cut.text && prior.scenePlan === scenePlan && prior.imageSha256 === imageHash) {
+      try {
+        history.push(validateMotionPrompt(prior.prompt));
+        if (history.length > 2) history.shift();
+        continue;
+      } catch {
+        delete saved[key];
+      }
+    }
+
+    const index = timeline.findIndex(item => Number(item.index) === Number(cut.index));
+    const previousCut = timeline[index - 1]?.text || "none";
+    const nextCut = timeline[index + 1]?.text || "none";
+    const previousMotion = history.slice(-2);
+    const context = [
+      `current_cut: ${cut.text}`,
+      `previous_cut: ${previousCut}`,
+      `next_cut: ${nextCut}`,
+      `full_script: ${fullScript}`,
+      `scene_plan: ${scenePlan || "Let the visible still and lyric determine the action."}`,
+      ...(previousMotion.length ? [`earlier_motion_prompts: ${previousMotion.join(" | ")}`] : []),
+      "Inspect the attached edited still. Describe only movement that fits its actual visible composition and objects."
+    ].join("\n");
+
+    let motionPrompt = "";
+    let lastError = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const retryContext = attempt === 0
+        ? context
+        : `${context}\nCorrection: write a concrete image-grounded motion sequence of 20 to 100 words. Do not mention face, expression, mouth, lips, teeth, smile, laughter, or singing.`;
+      try {
+        motionPrompt = validateMotionPrompt(await callManagedVisionMind({
+          host,
+          model,
+          systemPrompt: instruction,
+          context: retryContext,
+          imagePath
+        }));
+        lastError = null;
+        break;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (lastError) throw lastError;
+    saved[key] = { model, lyric: cut.text, scenePlan, imageSha256: imageHash, prompt: motionPrompt };
+    history.push(motionPrompt);
+    if (history.length > 2) history.shift();
+    await ensureDirectory(path.dirname(filename));
+    await fs.writeFile(`${filename}.tmp`, `${JSON.stringify({ songId, model, scenes: saved }, null, 2)}\n`, "utf8");
+    await fs.rename(`${filename}.tmp`, filename);
+  }
+
+  return new Map(Object.entries(saved).map(([index, entry]) => [Number(index), String(entry?.prompt ?? "")]));
+}
+
 function collectRequiredLtxModels(promptGraph) {
   const required = { diffusion_models: [], text_encoders: [], vae: [], latent_upscale_models: [] };
   for (const node of Object.values(promptGraph)) {
@@ -334,17 +445,23 @@ function collectRequiredLtxModels(promptGraph) {
   return required;
 }
 
-async function renderImageEdit({ host, profile, workflowPrompt, imageReference, prompt, outputPath, runKey, seed }) {
-  const uploadedImage = await uploadComfyInput(host, imageReference, { kind: "image", subfolder: `slopcannon/${runKey}` });
+async function renderImageEdit({ host, profile, workflowPrompt, imageReference, identityReferenceImage, prompt, outputPath, runKey, seed }) {
+  const uploadOptions = { kind: "image", subfolder: `slopcannon/${runKey}` };
+  const [uploadedImage, uploadedIdentityImage] = await Promise.all([
+    uploadComfyInput(host, imageReference, uploadOptions),
+    uploadComfyInput(host, identityReferenceImage, uploadOptions)
+  ]);
   const edit = profile.imageEdit;
   const graph = buildQwenImageEditPromptGraph(workflowPrompt, {
     imageName: uploadedImage,
+    identityImageName: uploadedIdentityImage,
     prompt,
     negativePrompt: profile.negativePrompt,
     filenamePrefix: `slopcannon/${runKey}/${path.basename(outputPath, path.extname(outputPath))}`,
     seed,
     steps: edit.steps,
     cfg: edit.cfg,
+    loraStrength: edit.loraStrength ?? 1,
     sampler: edit.sampler,
     scheduler: edit.scheduler,
     modelFile: process.env.PYA_RADIO_VIDEO_QWEN_MODEL || edit.modelFile,
@@ -362,7 +479,7 @@ async function renderImageEdit({ host, profile, workflowPrompt, imageReference, 
   return downloadComfyOutput(host, media, outputPath);
 }
 
-async function writeStoryboard(filename, timeline, imagePromptByCut, videoPromptByCut, scenePlanByCut) {
+async function writeStoryboard(filename, timeline, imagePromptByCut, videoPromptByCut, scenePlanByCut, motionPromptByCut) {
   const body = {
     generatedAt: new Date().toISOString(),
     scenes: timeline.map(cut => ({
@@ -372,6 +489,7 @@ async function writeStoryboard(filename, timeline, imagePromptByCut, videoPrompt
       lyric: cut.text,
       scenePlan: scenePlanByCut.get(cut.index) || "",
       imagePrompt: imagePromptByCut.get(cut.index) || "",
+      motionPrompt: motionPromptByCut.get(cut.index) || "",
       videoPrompt: videoPromptByCut.get(cut.index) || ""
     }))
   };
@@ -379,12 +497,13 @@ async function writeStoryboard(filename, timeline, imagePromptByCut, videoPrompt
   await fs.writeFile(filename, `${JSON.stringify(body, null, 2)}\n`, "utf8");
 }
 
-async function runProof({ songId, profile, workflowPrompt, scenePrompts, timeline, proofCuts, runRoot, sourceImage, host, runKey }) {
+async function runProof({ songId, profile, workflowPrompt, scenePrompts, timeline, proofCuts, runRoot, sceneCanvasImage, identityReferenceImage, host, runKey }) {
   const imageDirectory = path.join(runRoot, "proofs");
   await ensureDirectory(imageDirectory);
   const imagePrompts = new Map();
   const videoPrompts = new Map();
   const scenePlans = new Map();
+  const imageFiles = new Map();
   for (const cut of proofCuts) {
     const output = path.join(imageDirectory, `scene-${String(cut.index).padStart(3, "0")}.png`);
     const prompt = buildCharacterEditPrompt({
@@ -392,22 +511,19 @@ async function runProof({ songId, profile, workflowPrompt, scenePrompts, timelin
       sceneDescription: scenePrompts.get(cut.index),
       identityLocks: profile.identityLocks,
       wardrobe: profile.wardrobe,
-      imageStyle: profile.imageStyle
+      imageStyle: profile.imageStyle,
+      hasIdentityReference: Boolean(identityReferenceImage)
     });
     imagePrompts.set(cut.index, prompt);
     scenePlans.set(cut.index, scenePrompts.get(cut.index) || "");
-    videoPrompts.set(cut.index, buildLtxScenePrompt({
-      cut,
-      sceneDescription: scenePrompts.get(cut.index),
-      identityLocks: profile.identityLocks,
-      wardrobe: profile.wardrobe
-    }));
+    imageFiles.set(cut.index, output);
     if (!fsSync.existsSync(output)) {
       await renderImageEdit({
         host,
         profile,
         workflowPrompt,
-        imageReference: sourceImage,
+        imageReference: sceneCanvasImage,
+        identityReferenceImage,
         prompt,
         outputPath: output,
         runKey,
@@ -415,7 +531,26 @@ async function runProof({ songId, profile, workflowPrompt, scenePrompts, timelin
       });
     }
   }
-  await writeStoryboard(path.join(runRoot, "proofs", "storyboard.json"), proofCuts, imagePrompts, videoPrompts, scenePlans);
+  const motionPrompts = await planVisionMotionPrompts({
+    songId,
+    timeline,
+    selectedCuts: proofCuts,
+    profile,
+    scenePrompts,
+    imageFiles,
+    host,
+    runRoot
+  });
+  for (const cut of proofCuts) {
+    videoPrompts.set(cut.index, buildLtxScenePrompt({
+      cut,
+      sceneDescription: scenePrompts.get(cut.index),
+      motionDescription: motionPrompts.get(cut.index),
+      identityLocks: profile.identityLocks,
+      wardrobe: profile.wardrobe
+    }));
+  }
+  await writeStoryboard(path.join(runRoot, "proofs", "storyboard.json"), proofCuts, imagePrompts, videoPrompts, scenePlans, motionPrompts);
   process.stdout.write(`${proofCuts.map(cut => path.join(imageDirectory, `scene-${String(cut.index).padStart(3, "0")}.png`)).join("\n")}\n`);
 }
 
@@ -469,7 +604,7 @@ async function burnCaptionsAndHeading({ rawVideo, alignedSrt, profile, runRoot }
   return finalVideo;
 }
 
-async function runFullRender({ songId, profile, workflowPrompt, scenePrompts, assets, timeline, proofCuts, runRoot, sourceImage, host, runKey }) {
+async function runFullRender({ songId, profile, workflowPrompt, scenePrompts, assets, timeline, proofCuts, runRoot, sceneCanvasImage, identityReferenceImage, host, runKey }) {
   const proofDirectory = path.join(runRoot, "proofs");
   for (const cut of proofCuts) {
     const proofPath = path.join(proofDirectory, `scene-${String(cut.index).padStart(3, "0")}.png`);
@@ -486,6 +621,7 @@ async function runFullRender({ songId, profile, workflowPrompt, scenePrompts, as
   const imagePromptByCut = new Map();
   const videoPromptByCut = new Map();
   const scenePlanByCut = new Map();
+  const imageFiles = new Map();
   const sceneFiles = [];
   for (const cut of timeline) {
     const scenePath = path.join(sceneDirectory, `scene-${String(cut.index).padStart(3, "0")}.png`);
@@ -494,15 +630,10 @@ async function runFullRender({ songId, profile, workflowPrompt, scenePrompts, as
       sceneDescription: scenePrompts.get(cut.index),
       identityLocks: profile.identityLocks,
       wardrobe: profile.wardrobe,
-      imageStyle: profile.imageStyle
+      imageStyle: profile.imageStyle,
+      hasIdentityReference: Boolean(identityReferenceImage)
     });
     imagePromptByCut.set(cut.index, prompt);
-    videoPromptByCut.set(cut.index, buildLtxScenePrompt({
-      cut,
-      sceneDescription: scenePrompts.get(cut.index),
-      identityLocks: profile.identityLocks,
-      wardrobe: profile.wardrobe
-    }));
     scenePlanByCut.set(cut.index, scenePrompts.get(cut.index) || "");
     if (!fsSync.existsSync(scenePath)) {
       if (proofIndexes.has(cut.index)) {
@@ -512,7 +643,8 @@ async function runFullRender({ songId, profile, workflowPrompt, scenePrompts, as
           host,
           profile,
           workflowPrompt,
-          imageReference: sourceImage,
+          imageReference: sceneCanvasImage,
+          identityReferenceImage,
           prompt,
           outputPath: scenePath,
           runKey,
@@ -520,9 +652,29 @@ async function runFullRender({ songId, profile, workflowPrompt, scenePrompts, as
         });
       }
     }
+    imageFiles.set(cut.index, scenePath);
     sceneFiles.push(scenePath);
   }
-  await writeStoryboard(path.join(runRoot, "storyboard.json"), timeline, imagePromptByCut, videoPromptByCut, scenePlanByCut);
+  const motionPrompts = await planVisionMotionPrompts({
+    songId,
+    timeline,
+    selectedCuts: timeline,
+    profile,
+    scenePrompts,
+    imageFiles,
+    host,
+    runRoot
+  });
+  for (const cut of timeline) {
+    videoPromptByCut.set(cut.index, buildLtxScenePrompt({
+      cut,
+      sceneDescription: scenePrompts.get(cut.index),
+      motionDescription: motionPrompts.get(cut.index),
+      identityLocks: profile.identityLocks,
+      wardrobe: profile.wardrobe
+    }));
+  }
+  await writeStoryboard(path.join(runRoot, "storyboard.json"), timeline, imagePromptByCut, videoPromptByCut, scenePlanByCut, motionPrompts);
 
   const workflowPath = configuredPath(profile.video.workflowFile, process.env.PYA_RADIO_VIDEO_LTX_WORKFLOW || "");
   const workflow = await readJson(workflowPath);
@@ -533,6 +685,39 @@ async function runFullRender({ songId, profile, workflowPrompt, scenePrompts, as
 
   const uploadedAudio = await uploadComfyInput(host, assets.audioPath, { kind: "audio", subfolder: `slopcannon/${runKey}` });
   const clipFiles = [];
+  if (timeline[0].sourceStart > 0) {
+    const introPath = path.join(clipDirectory, "clip-intro.mp4");
+    if (!fsSync.existsSync(introPath)) {
+      const uploadedImage = await uploadComfyInput(host, sceneFiles[0], { kind: "image", subfolder: `slopcannon/${runKey}` });
+      const positivePrompt = buildLtxScenePrompt({
+        sceneDescription: scenePrompts.get(timeline[0].index),
+        identityLocks: profile.identityLocks,
+        wardrobe: profile.wardrobe,
+        includeSingingCue: false
+      });
+      const graph = buildLtxScenePromptGraph(basePromptGraph, {
+        nodeIds: profile.video.nodes,
+        audioName: uploadedAudio,
+        imageName: uploadedImage,
+        startTimeSeconds: 0,
+        durationSeconds: timeline[0].sourceStart,
+        positivePrompt,
+        negativePrompt: profile.video.negativePrompt,
+        filenamePrefix: `slopcannon/${runKey}/clip-intro`
+      });
+      const result = await runManagedComfyJob({
+        host,
+        profileName: profile.video.profileName,
+        kind: "comfyui-prompt",
+        prompt: graph,
+        timeoutSec: 3600
+      });
+      const media = collectComfyMedia(result, "videos")[0];
+      if (!media) throw new Error("LTX 2.5 render returned no video for the instrumental intro");
+      await downloadComfyOutput(host, media, introPath);
+    }
+    clipFiles.push(introPath);
+  }
   for (let i = 0; i < timeline.length; i += 1) {
     const cut = timeline[i];
     const clipPath = path.join(clipDirectory, `clip-${String(cut.index).padStart(3, "0")}.mp4`);
@@ -583,13 +768,26 @@ export async function main(argv = process.argv) {
   const profile = await readJson(PROFILE_PATH);
   const sourceImage = configuredPath(profile.identityImage, process.env.PYA_RADIO_VIDEO_IDENTITY_IMAGE || "");
   if (!fsSync.existsSync(sourceImage)) throw new Error(`Yiniana identity source image is missing: ${sourceImage}`);
+  const sceneCanvasSource = profile.sceneCanvasImage
+    ? configuredPath(profile.sceneCanvasImage, process.env.PYA_RADIO_VIDEO_SCENE_CANVAS || "")
+    : "";
+  if (sceneCanvasSource && !fsSync.existsSync(sceneCanvasSource)) {
+    throw new Error(`Yiniana scene canvas is missing: ${sceneCanvasSource}`);
+  }
   const assets = await resolveSongAssets(songId);
   const srtText = await fs.readFile(assets.alignedSrt, "utf8");
   const cuts = parseSrtToCuts(srtText);
   const duration = await audioDurationSeconds(assets.audioPath);
   const timeline = buildVideoTimeline(cuts, duration);
   const proofCuts = chooseProofCuts(timeline, profile.proofCutPositions);
-  const runRoot = await buildRunRoot({ songId, sourceImage, alignedSrt: assets.alignedSrt, audioPath: assets.audioPath, profile });
+  const runRoot = await buildRunRoot({
+    songId,
+    sourceImage,
+    sceneCanvasImage: sceneCanvasSource || sourceImage,
+    alignedSrt: assets.alignedSrt,
+    audioPath: assets.audioPath,
+    profile
+  });
   const runKey = `${songId}/${path.basename(runRoot)}`;
   const host = comfyHost();
   const modelRoot = configuredPath(profile.comfyModelRoot || DEFAULT_COMFY_MODEL_ROOT, process.env.PYA_RADIO_VIDEO_MODEL_ROOT || "");
@@ -600,7 +798,9 @@ export async function main(argv = process.argv) {
     diffusion_models: process.env.PYA_RADIO_VIDEO_QWEN_MODEL || profile.imageEdit.modelFile,
     clip: profile.imageEdit.clipFile,
     vae: profile.imageEdit.vaeFile,
-    ...(profile.imageEdit.loraFile ? { loras: profile.imageEdit.loraFile } : {})
+    ...(profile.imageEdit.loraFile && Number(profile.imageEdit.loraStrength ?? 1) > 0
+      ? { loras: profile.imageEdit.loraFile }
+      : {})
   });
   await ensureComfyNodes(host, ["TextEncodeQwenImageEditPlus"]);
 
@@ -613,12 +813,13 @@ export async function main(argv = process.argv) {
   const selectedCuts = mode === "proof" ? proofCuts : timeline;
   const scenePrompts = await promptSceneCuts({ songId, timeline, selectedCuts, profile, runRoot });
 
-  const wideIdentity = path.join(runRoot, "identity-wide.png");
-  if (!fsSync.existsSync(wideIdentity)) {
-    await prepareWidescreenIdentity(sourceImage, wideIdentity, profile.imageEdit.width, profile.imageEdit.height);
+  const sceneCanvasImage = path.join(runRoot, "scene-canvas.png");
+  if (!fsSync.existsSync(sceneCanvasImage)) {
+    if (sceneCanvasSource) await fs.copyFile(sceneCanvasSource, sceneCanvasImage);
+    else await prepareWidescreenIdentity(sourceImage, sceneCanvasImage, profile.imageEdit.width, profile.imageEdit.height);
   }
   if (mode === "proof") {
-    await runProof({ songId, profile, workflowPrompt: editPromptGraph, scenePrompts, timeline, proofCuts, runRoot, sourceImage: wideIdentity, host, runKey });
+    await runProof({ songId, profile, workflowPrompt: editPromptGraph, scenePrompts, timeline, proofCuts, runRoot, sceneCanvasImage, identityReferenceImage: sourceImage, host, runKey });
     return;
   }
   await runFullRender({
@@ -630,7 +831,8 @@ export async function main(argv = process.argv) {
     timeline,
     proofCuts,
     runRoot,
-    sourceImage: wideIdentity,
+    sceneCanvasImage,
+    identityReferenceImage: sourceImage,
     host,
     runKey
   });
