@@ -1,0 +1,257 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { parse } from "../../../../program/understand/index.mjs";
+import { splitSentences } from "../../../../program/library/sentenceSplitter.mjs";
+
+import {
+  buildCharacterEditPrompt,
+  buildDenseScenePromptInstruction,
+  buildLtxScenePrompt,
+  buildLtxScenePromptGraph,
+  buildQwenImageEditPromptGraph,
+  buildVideoTimeline,
+  chooseProofCuts,
+  collectComfyMedia,
+  expandHomePath,
+  missingModelFiles,
+  restoreComfyWidgetInputs
+} from "../program/library/radio_video.mjs";
+
+const HOUSE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+function qwenWorkflow({ saver = false } = {}) {
+  const graph = {
+    "1": { class_type: "UNETLoader", inputs: { unet_name: "old-model.safetensors" } },
+    "2": { class_type: "CLIPLoader", inputs: { clip_name: "old-clip.safetensors" } },
+    "3": { class_type: "VAELoader", inputs: { vae_name: "old-vae.safetensors" } },
+    "4": { class_type: "FluxKontextImageScale", inputs: {} },
+    "5": { class_type: "TextEncodeQwenImageEditPlus", inputs: { prompt: "old positive" } },
+    "6": { class_type: "TextEncodeQwenImageEditPlus", inputs: { prompt: "old negative" } },
+    "7": {
+      class_type: "KSampler",
+      inputs: {
+        positive: ["5", 0],
+        negative: ["6", 0],
+        seed: 3,
+        steps: 4,
+        cfg: 1,
+        sampler_name: "randomize",
+        scheduler: "normal",
+        denoise: 0.5
+      }
+    },
+    "8": { class_type: "VAEDecode", inputs: { samples: ["7", 0] } }
+  };
+  if (saver) graph["9"] = { class_type: "SaveImageAdvanced", inputs: { images: ["8", 0], filename_prefix: "old" } };
+  return graph;
+}
+
+test("the timeline covers the song continuously and starts on the first lyric image", () => {
+  const timeline = buildVideoTimeline([
+    { index: 2, since: 1.5, until: 3, obText: "First line" },
+    { index: 3, since: 4, until: 5, obText: "Second line" }
+  ], 7);
+  assert.deepEqual(timeline.map(cut => [cut.index, cut.sourceStart, cut.sourceDuration]), [
+    [2, 0, 4],
+    [3, 4, 3]
+  ]);
+});
+
+test("the timeline refuses missing, unordered, and out-of-range lyrics", () => {
+  assert.throws(() => buildVideoTimeline([], 10), /at least one/u);
+  assert.throws(() => buildVideoTimeline([{ since: 2, until: 3, text: "late" }, { since: 1, until: 2, text: "early" }], 10), /ordered/u);
+  assert.throws(() => buildVideoTimeline([{ since: 10, until: 11, text: "late" }], 10), /song ends/u);
+});
+
+test("proof selection chooses representative lyric cuts without duplicates", () => {
+  const cuts = Array.from({ length: 5 }, (_, index) => ({ index: index + 1 }));
+  assert.deepEqual(chooseProofCuts(cuts, [0, 0.5, 1, 1]), [{ index: 1 }, { index: 3 }, { index: 5 }]);
+});
+
+test("edit prompts anchor face, wardrobe, lyric, and the planned visual scene", () => {
+  const prompt = buildCharacterEditPrompt({
+    lyric: "Mercy turns the night to light",
+    sceneDescription: "Yiniana opens a lantern beside a rain-dark garden gate. She wears the white iridescent gown. The path shines after rain. Warm light rises through the mist.",
+    identityLocks: ["the exact face", "long black hair with the neon green streak"],
+    wardrobe: "white iridescent gown with sheer mesh sleeves",
+    imageStyle: "photorealistic"
+  });
+  assert.match(prompt, /Mercy turns the night/u);
+  assert.match(prompt, /opens a lantern/u);
+  assert.match(prompt, /exact face/u);
+  assert.match(prompt, /sheer mesh sleeves/u);
+  assert.match(prompt, /photorealistic/u);
+  assert.throws(() => buildCharacterEditPrompt(), /lyric or scene/u);
+});
+
+test("dense scene prompts preserve the character and established wardrobe", () => {
+  const prompt = buildDenseScenePromptInstruction({
+    character: "Yiniana",
+    identityLocks: ["long black hair with a neon green streak", "the indigo eye-shaped hair clip"],
+    wardrobe: "white iridescent gown with sheer mesh sleeves",
+    imageStyle: "photorealistic natural skin texture"
+  });
+  assert.match(prompt, /exactly four concise sentences/u);
+  assert.match(prompt, /hard scene change/u);
+  assert.match(prompt, /neon green streak/u);
+  assert.match(prompt, /sheer mesh sleeves/u);
+  assert.match(prompt, /walk, turn, reach, gesture/u);
+});
+
+test("LTX singing prompt gives one clear singing instruction and varied movement", () => {
+  const prompt = buildLtxScenePrompt({
+    cut: { text: "Fear turns into light" },
+    sceneDescription: "Yiniana gives a closed-mouth smile. She walks through a lantern-lit garden and reaches toward a small flame.",
+    identityLocks: ["long black hair with a neon green streak", "the indigo eye-shaped hair clip"],
+    wardrobe: "white iridescent gown with sheer mesh sleeves"
+  });
+  assert.match(prompt, /The woman opens her mouth and sings in sync with the supplied song audio\./u);
+  assert.equal((prompt.match(/mouth/gu) || []).length, 1);
+  assert.doesNotMatch(prompt, /lips|teeth|closed-mouth|mouth closed|smile/iu);
+  assert.match(prompt, /walking, turning, gestures/u);
+  assert.match(prompt, /supplied first frame/u);
+});
+
+test("Qwen graph wiring replaces the image, prompts, model files, and sampler settings", () => {
+  const graph = buildQwenImageEditPromptGraph(qwenWorkflow(), {
+    imageName: "slopcannon/source.png",
+    prompt: "A woman carries a candle through an old stone passage.",
+    negativePrompt: "changed face",
+    filenamePrefix: "slopcannon/test/scene-001",
+    seed: 42,
+    steps: 28,
+    cfg: 3.5,
+    sampler: "euler",
+    scheduler: "simple",
+    modelFile: "qwen-edit-int8.safetensors",
+    clipFile: "qwen-clip.safetensors",
+    vaeFile: "qwen-vae.safetensors"
+  });
+  assert.equal(graph["1"].inputs.unet_name, "qwen-edit-int8.safetensors");
+  assert.equal(graph["2"].inputs.clip_name, "qwen-clip.safetensors");
+  assert.equal(graph["3"].inputs.vae_name, "qwen-vae.safetensors");
+  assert.equal(graph["5"].inputs.prompt, "A woman carries a candle through an old stone passage.");
+  assert.equal(graph["6"].inputs.prompt, "changed face");
+  assert.deepEqual(graph["4"].inputs.image, ["9", 0]);
+  assert.equal(graph["7"].inputs.seed, 42);
+  assert.equal(graph["7"].inputs.steps, 28);
+  assert.equal(graph["7"].inputs.cfg, 3.5);
+  assert.equal(graph["7"].inputs.sampler_name, "euler");
+  assert.equal(graph["7"].inputs.scheduler, "simple");
+  assert.equal(graph["7"].inputs.denoise, 1);
+  assert.equal(graph["10"].class_type, "SaveImage");
+});
+
+test("Qwen graph reuses the workflow saver and reports incomplete edit requests", () => {
+  const graph = buildQwenImageEditPromptGraph(qwenWorkflow({ saver: true }), {
+    imageName: "source.png",
+    prompt: "A clear visual scene.",
+    filenamePrefix: "radio-video/scene",
+    seed: 1
+  });
+  assert.equal(graph["9"].inputs.filename_prefix, "radio-video/scene");
+  assert.equal(Object.values(graph).filter(node => node.class_type === "SaveImage").length, 0);
+  assert.throws(() => buildQwenImageEditPromptGraph(qwenWorkflow(), { prompt: "scene", filenamePrefix: "out" }), /source image/u);
+  assert.throws(() => buildQwenImageEditPromptGraph(qwenWorkflow(), { imageName: "source", filenamePrefix: "out" }), /edit prompt/u);
+});
+
+test("LTX widget-only values are restored into the API graph", () => {
+  const workflow = {
+    nodes: [
+      { id: 1, type: "UNETLoader", widgets_values: ["ltx.safetensors", "default"] },
+      { id: 2, type: "ResolutionSelector", widgets_values: ["16:9 (Widescreen)", 1, 32] },
+      { id: 3, type: "ComfyMathExpression", widgets_values: ["a * b + 1"] },
+      { id: 4, type: "ManualSigmas", widgets_values: ["1, 0.5, 0"] },
+      { id: 5, type: "ResizeImageMaskNode", widgets_values: ["scale longer dimension", 1536, "lanczos"] }
+    ]
+  };
+  const graph = restoreComfyWidgetInputs({
+    "1": { class_type: "UNETLoader", inputs: { weight_dtype: "default" } },
+    "2": { class_type: "ResolutionSelector", inputs: {} },
+    "3": { class_type: "ComfyMathExpression", inputs: { "values.a": ["2", 0] } },
+    "4": { class_type: "ManualSigmas", inputs: {} },
+    "5": { class_type: "ResizeImageMaskNode", inputs: { input: ["7", 0] } }
+  }, workflow);
+  assert.equal(graph["1"].inputs.unet_name, "ltx.safetensors");
+  assert.deepEqual(graph["2"].inputs, { aspect_ratio: "16:9 (Widescreen)", megapixels: 1, multiple: 32 });
+  assert.equal(graph["3"].inputs.expression, "a * b + 1");
+  assert.deepEqual(graph["3"].inputs.values, { a: ["2", 0] });
+  assert.deepEqual(graph["4"].inputs, { sigmas: "1, 0.5, 0" });
+  assert.deepEqual(graph["5"].inputs.resize_type, { "scale longer dimension": { longer_size: 1536 } });
+  assert.equal(graph["5"].inputs.scale_method, "lanczos");
+  assert.deepEqual(graph["3"].inputs.values.a, ["2", 0], "linked values remain connected");
+});
+
+test("LTX scene graph takes the aligned audio interval and first frame", () => {
+  const base = {
+    "411": { inputs: { text: "" } },
+    "419": { inputs: { text: "" } },
+    "452": { inputs: { image: "", upload: "" } },
+    "453": { inputs: { filename_prefix: "" } },
+    "460": { inputs: {} }
+  };
+  const graph = buildLtxScenePromptGraph(base, {
+    audioName: "song.mp3",
+    imageName: "scene.png",
+    startTimeSeconds: 12.5,
+    durationSeconds: 6,
+    positivePrompt: "Yiniana crosses the stone bridge.",
+    negativePrompt: "captions",
+    filenamePrefix: "radio-video/clip-001"
+  });
+  assert.deepEqual(graph["460"].inputs, { audio: "song.mp3", start_time: 12.5, duration: 6 });
+  assert.equal(graph["452"].inputs.image, "scene.png");
+  assert.equal(graph["411"].inputs.text, "Yiniana crosses the stone bridge.");
+  assert.equal(graph["419"].inputs.text, "captions");
+  assert.equal(graph["453"].inputs.format, "mp4");
+  assert.throws(() => buildLtxScenePromptGraph(base, { audioName: "song.mp3", imageName: "", startTimeSeconds: 0, durationSeconds: 1, positivePrompt: "scene", filenamePrefix: "out" }), /audio and first-frame/u);
+});
+
+test("model file checks reject missing and empty downloads", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "radio-video-models-"));
+  await fs.mkdir(path.join(root, "diffusion_models"), { recursive: true });
+  await fs.mkdir(path.join(root, "clip"), { recursive: true });
+  await fs.writeFile(path.join(root, "diffusion_models", "ready.safetensors"), Buffer.from([1, 2, 3]));
+  await fs.writeFile(path.join(root, "clip", "downloading.safetensors"), "");
+  assert.deepEqual(await missingModelFiles(root, {
+    diffusion_models: "ready.safetensors",
+    clip: "downloading.safetensors",
+    vae: "missing.safetensors"
+  }), ["clip/downloading.safetensors", "vae/missing.safetensors"]);
+});
+
+test("Comfy media collection finds nested outputs once", () => {
+  const result = {
+    outputs: {
+      "1": { images: [{ filename: "scene.png", subfolder: "run", type: "output" }] },
+      "2": { images: [{ filename: "scene.png", subfolder: "run", type: "output" }, { filename: "other.png" }] }
+    }
+  };
+  assert.deepEqual(collectComfyMedia(result), [
+    { filename: "scene.png", subfolder: "run", type: "output" },
+    { filename: "other.png", subfolder: "", type: "output" }
+  ]);
+});
+
+test("home-relative configuration paths are expanded", () => {
+  assert.equal(expandHomePath("~/Downloads/yiniana.png", "/home/example"), "/home/example/Downloads/yiniana.png");
+  assert.equal(expandHomePath("/tmp/yiniana.png", "/home/example"), "/tmp/yiniana.png");
+});
+
+test("proof and render examples parse and call the shared video module", async () => {
+  const moduleText = await fs.readFile(path.join(HOUSE_ROOT, "module", "radio_video.pya"), "utf8");
+  assert.match(moduleText, /radio\/command\/yiniana_video\.mjs/u);
+  for (const [filename, mode] of [["yiniana-radio-video-proof.pya", "proof"], ["yiniana-radio-video.pya", "render"]]) {
+    const source = await fs.readFile(path.join(HOUSE_ROOT, "examples", filename), "utf8");
+    const sentences = splitSentences(source);
+    assert.ok(sentences.length > 0, `${filename} contains a Pyash program`);
+    for (const sentence of sentences) assert.doesNotThrow(() => parse(sentence), `${filename} sentence parses`);
+    assert.match(source, new RegExp(`with text "${mode}"`, "u"));
+    assert.match(source, /\.\.\/module\/radio_video\.pya/u);
+  }
+});

@@ -1,0 +1,354 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+
+export const VIDEO_PROFILE_PATH = "video/yiniana.json";
+
+export function expandHomePath(value, home = process.env.HOME || "") {
+  const input = String(value ?? "").trim();
+  if (input === "~") return home;
+  if (input.startsWith("~/")) return path.join(home, input.slice(2));
+  return input;
+}
+
+export function buildVideoTimeline(cuts = [], durationSeconds) {
+  const duration = Number(durationSeconds);
+  if (!Number.isFinite(duration) || duration <= 0) {
+    throw new Error("video timeline requires a positive song duration");
+  }
+  if (!Array.isArray(cuts) || cuts.length === 0) {
+    throw new Error("video timeline requires at least one aligned lyric cut");
+  }
+
+  const rows = cuts.map((cut, index) => ({
+    index: Number(cut?.index ?? index + 1),
+    since: Number(cut?.since),
+    until: Number(cut?.until),
+    text: String(cut?.obText ?? cut?.text ?? "").trim()
+  }));
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i];
+    if (!Number.isFinite(row.since) || !Number.isFinite(row.until) || row.since < 0 || row.until <= row.since) {
+      throw new Error(`video timeline has invalid cut timing at row ${i + 1}`);
+    }
+    if (!row.text) throw new Error(`video timeline has empty lyric text at row ${i + 1}`);
+    if (row.since >= duration) throw new Error(`video timeline cut ${row.index} begins after the song ends`);
+    if (i > 0 && row.since <= rows[i - 1].since) {
+      throw new Error("video timeline lyric cuts must be ordered by start time");
+    }
+  }
+
+  return rows.map((row, index) => {
+    const since = index === 0 ? 0 : row.since;
+    const until = index + 1 < rows.length ? rows[index + 1].since : duration;
+    if (until <= since) throw new Error(`video timeline has no playable duration at cut ${row.index}`);
+    return {
+      ...row,
+      sourceStart: since,
+      sourceDuration: until - since,
+      timelineStart: since,
+      timelineEnd: until
+    };
+  });
+}
+
+export function chooseProofCuts(cuts = [], positions = [0, 0.36, 0.72]) {
+  if (!Array.isArray(cuts) || cuts.length === 0) throw new Error("proof selection requires lyric cuts");
+  const selected = new Set();
+  for (const position of positions) {
+    const ratio = Math.max(0, Math.min(1, Number(position)));
+    if (!Number.isFinite(ratio)) continue;
+    selected.add(Math.round(ratio * (cuts.length - 1)));
+  }
+  return [...selected].sort((a, b) => a - b).map(index => cuts[index]);
+}
+
+export function buildCharacterEditPrompt({ lyric = "", sceneDescription = "", identityLocks = [], wardrobe = "", imageStyle = "" } = {}) {
+  const lockText = (Array.isArray(identityLocks) ? identityLocks : [])
+    .map(value => String(value ?? "").trim())
+    .filter(Boolean)
+    .join("; ");
+  const lyricText = String(lyric ?? "").replace(/\s+/g, " ").trim();
+  const sceneText = String(sceneDescription ?? "").replace(/\s+/g, " ").trim();
+  if (!lyricText && !sceneText) throw new Error("character edit prompt requires a lyric or scene description");
+  const wardrobeText = String(wardrobe ?? "").replace(/\s+/g, " ").trim();
+  return [
+    "Edit the input image into a 16:9 landscape music-video still.",
+    lyricText ? `The current lyric moment is: ${lyricText}.` : "",
+    sceneText ? `Show this planned scene: ${sceneText}` : "",
+    "Use the input image as the single authoritative character identity. Preserve the exact same adult woman, face, facial proportions, eyes, skin tone, age, and recognizable likeness. Preserve these identity details: " + (lockText || "all visible features from the source image") + ".",
+    wardrobeText ? `Keep her established outfit consistent: ${wardrobeText}.` : "Keep her established outfit consistent with the input image.",
+    "Change only the pose, camera framing, environment, and lighting needed for this scene. Do not substitute, beautify, or redesign the character.",
+    String(imageStyle ?? "").trim()
+  ].filter(Boolean).join(" ");
+}
+
+export function buildDenseScenePromptInstruction({ character = "Yiniana", identityLocks = [], wardrobe = "", imageStyle = "" } = {}) {
+  const identityText = (Array.isArray(identityLocks) ? identityLocks : [])
+    .map(value => String(value ?? "").trim())
+    .filter(Boolean)
+    .join("; ");
+  const wardrobeText = String(wardrobe ?? "").replace(/\s+/g, " ").trim();
+  const styleText = String(imageStyle ?? "").replace(/\s+/g, " ").trim();
+  return [
+    `Write one photorealistic, visual-only scene prompt for a music-video cut featuring ${String(character || "Yiniana").trim()} as the same adult woman in every scene.`,
+    "Return exactly four concise sentences, 30 to 70 words total: first sentence gives her a concrete, dynamic action tied to current_cut; second describes her clothing; third gives a specific setting and visible details; fourth sets mood and lighting.",
+    "Use previous_cut, next_cut, full_script, and earlier prompts to shape an overall visual arc, but make a hard scene change when current_cut changes. Do not repeat a setting unless the lyrics call for it.",
+    `Keep these character details stable: ${identityText || "the exact identity in the reference image"}.`,
+    wardrobeText ? `Keep this wardrobe consistent: ${wardrobeText}.` : "Keep the wardrobe consistent with the reference image.",
+    styleText ? `Visual style: ${styleText}.` : "Use grounded photorealistic imagery and natural materials.",
+    "Vary her actions and framing across cuts: let her walk, turn, reach, gesture, interact with a prop, or direct her gaze toward different parts of the scene; avoid static posing. Do not describe facial expressions or singing motion in the still prompt.",
+    "Use visual metaphors for abstract lyrics. Avoid static posing, fashion/editorial framing, visible text, titles, logos, and watermarks. Output only the four-sentence prompt."
+  ].join(" ");
+}
+
+export function buildLtxScenePrompt({ cut = {}, sceneDescription = "", identityLocks = [], wardrobe = "" } = {}) {
+  const identityText = (Array.isArray(identityLocks) ? identityLocks : [])
+    .map(value => String(value ?? "").trim())
+    .filter(Boolean)
+    .join("; ");
+  const wardrobeText = String(wardrobe ?? "").replace(/\s+/g, " ").trim();
+  const lyric = String(cut?.text ?? cut?.obText ?? "").replace(/\s+/g, " ").trim();
+  const sceneText = String(sceneDescription ?? "")
+    .split(/(?<=[.!?])\s+/u)
+    .map(sentence => sentence.trim())
+    .filter(sentence => !/\b(?:mouth|lips|teeth|smile|smiling|grin|grinning|laugh|laughing|expression)\b/iu.test(sentence))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return [
+    "Create a photorealistic music-video shot of the exact same woman shown in the supplied first frame.",
+    lyric ? `Illustrate this lyric moment: ${lyric}.` : "Continue the music-video moment shown in the supplied first frame.",
+    sceneText ? `Continue the planned scene: ${sceneText}` : "Continue the visual moment shown in the supplied first frame.",
+    "The woman opens her mouth and sings in sync with the supplied song audio.",
+    identityText ? `Preserve her face, facial proportions, age, skin tone, hairstyle and accessories: ${identityText}.` : "Preserve her face, appearance, and identity from the supplied first frame.",
+    wardrobeText ? `Keep her established wardrobe stable: ${wardrobeText}.` : "Keep her established wardrobe stable.",
+    "Use natural movement and coherent hands; vary gaze direction, walking, turning, gestures, and prop interaction across cuts. Do not add dialogue, titles, or lyrics as visible text."
+  ].join(" ");
+}
+
+function graphNode(graph, id, expectedType = "") {
+  const node = graph[String(id)];
+  if (!node) throw new Error(`image edit workflow is missing node ${id}`);
+  if (expectedType && node.class_type !== expectedType) {
+    throw new Error(`image edit workflow node ${id} must be ${expectedType}, found ${node.class_type || "unknown"}`);
+  }
+  return node;
+}
+
+function findAncestorNode(graph, nodeId, classType, visited = new Set()) {
+  const id = String(nodeId ?? "");
+  if (!id || visited.has(id)) return "";
+  visited.add(id);
+  const node = graph[id];
+  if (!node) return "";
+  if (node.class_type === classType) return id;
+  for (const value of Object.values(node.inputs ?? {})) {
+    if (!Array.isArray(value) || value.length < 2 || typeof value[0] !== "string") continue;
+    const found = findAncestorNode(graph, value[0], classType, visited);
+    if (found) return found;
+  }
+  return "";
+}
+
+function nextGraphId(graph) {
+  return String(Math.max(0, ...Object.keys(graph).map(value => Number(value)).filter(Number.isFinite)) + 1);
+}
+
+export function buildQwenImageEditPromptGraph(workflowPrompt, {
+  imageName,
+  prompt,
+  negativePrompt = "",
+  filenamePrefix,
+  seed = 1,
+  steps = 20,
+  cfg = 4,
+  sampler = "euler",
+  scheduler = "simple",
+  modelFile = "qwen_image_edit_2511_int8_convrot.safetensors",
+  clipFile = "qwen_2.5_vl_7b_fp8_scaled.safetensors",
+  vaeFile = "qwen_image_vae.safetensors"
+} = {}) {
+  if (!String(imageName ?? "").trim()) throw new Error("Qwen image edit requires an uploaded source image");
+  if (!String(prompt ?? "").trim()) throw new Error("Qwen image edit requires an edit prompt");
+  if (!String(filenamePrefix ?? "").trim()) throw new Error("Qwen image edit requires an output prefix");
+  for (const [name, value] of Object.entries({ steps, cfg })) {
+    if (!Number.isFinite(Number(value)) || Number(value) <= 0) throw new Error(`Qwen image edit ${name} must be positive`);
+  }
+
+  const graph = structuredClone(workflowPrompt ?? {});
+  if (!Object.keys(graph).length) throw new Error("Qwen image edit workflow prompt graph is empty");
+  const samplerId = Object.keys(graph).find(id => graph[id]?.class_type === "KSampler");
+  const scaleId = Object.keys(graph).find(id => graph[id]?.class_type === "FluxKontextImageScale");
+  const decodeId = Object.keys(graph).find(id => graph[id]?.class_type === "VAEDecode");
+  const loadModelId = Object.keys(graph).find(id => graph[id]?.class_type === "UNETLoader");
+  const loadClipId = Object.keys(graph).find(id => graph[id]?.class_type === "CLIPLoader");
+  const loadVaeId = Object.keys(graph).find(id => graph[id]?.class_type === "VAELoader");
+  if (!samplerId || !scaleId || !decodeId || !loadModelId || !loadClipId || !loadVaeId) {
+    throw new Error("Qwen image edit workflow is missing a required loader, scale, sampler, or decoder node");
+  }
+
+  const samplerNode = graphNode(graph, samplerId, "KSampler");
+  const positiveId = findAncestorNode(graph, samplerNode.inputs?.positive?.[0], "TextEncodeQwenImageEditPlus");
+  const negativeId = findAncestorNode(graph, samplerNode.inputs?.negative?.[0], "TextEncodeQwenImageEditPlus");
+  if (!positiveId || !negativeId) throw new Error("Qwen image edit workflow could not resolve positive and negative prompt nodes");
+  const positiveNode = graphNode(graph, positiveId, "TextEncodeQwenImageEditPlus");
+  const negativeNode = graphNode(graph, negativeId, "TextEncodeQwenImageEditPlus");
+  positiveNode.inputs.prompt = String(prompt);
+  negativeNode.inputs.prompt = String(negativePrompt ?? "");
+
+  const imageNodeId = nextGraphId(graph);
+  graph[imageNodeId] = { class_type: "LoadImage", inputs: { image: String(imageName) } };
+  graphNode(graph, scaleId, "FluxKontextImageScale").inputs.image = [imageNodeId, 0];
+  graphNode(graph, loadModelId, "UNETLoader").inputs.unet_name = String(modelFile);
+  graphNode(graph, loadClipId, "CLIPLoader").inputs.clip_name = String(clipFile);
+  graphNode(graph, loadVaeId, "VAELoader").inputs.vae_name = String(vaeFile);
+  samplerNode.inputs.seed = Math.max(0, Math.floor(Number(seed)));
+  samplerNode.inputs.steps = Math.floor(Number(steps));
+  samplerNode.inputs.cfg = Number(cfg);
+  samplerNode.inputs.sampler_name = String(sampler);
+  samplerNode.inputs.scheduler = String(scheduler);
+  samplerNode.inputs.denoise = 1;
+
+  const saveNodes = Object.entries(graph).filter(([, node]) => ["SaveImage", "SaveImageAdvanced"].includes(node?.class_type));
+  if (saveNodes.length) {
+    for (const [, node] of saveNodes) node.inputs.filename_prefix = String(filenamePrefix);
+  } else {
+    const saveId = nextGraphId(graph);
+    graph[saveId] = {
+      class_type: "SaveImage",
+      inputs: { images: [decodeId, 0], filename_prefix: String(filenamePrefix) }
+    };
+  }
+  return graph;
+}
+
+const COMFY_WIDGET_FIELDS = {
+  UNETLoader: ["unet_name", "weight_dtype"],
+  VAELoader: ["vae_name"],
+  CLIPLoader: ["clip_name", "type", "device"],
+  LatentUpscaleModelLoader: ["model_name"],
+  ResolutionSelector: ["aspect_ratio", "megapixels", "multiple"],
+  PrimitiveInt: ["value", "control_after_generate"],
+  PrimitiveFloat: ["value"],
+  PrimitiveBoolean: ["value"],
+  ComfyMathExpression: ["expression"],
+  ManualSigmas: ["sigmas"],
+  SolidMask: ["value", "width", "height"],
+  LTXVPreprocess: ["img_compression"],
+  LTXVImgToVideoInplace: ["strength", "bypass"],
+  EmptyLTXVLatentVideo: ["width", "height", "length", "batch_size"],
+  VAEDecodeTiled: ["tile_size", "overlap", "temporal_size", "temporal_overlap"],
+  LTXVDualCFGGuider: ["video_cfg", "audio_cfg"]
+};
+
+export function restoreComfyWidgetInputs(promptGraph, workflow) {
+  const graph = structuredClone(promptGraph ?? {});
+  for (const source of Array.isArray(workflow?.nodes) ? workflow.nodes : []) {
+    const id = String(source?.id ?? "");
+    const target = graph[id];
+    const fields = COMFY_WIDGET_FIELDS[String(source?.type ?? "")];
+    const values = Array.isArray(source?.widgets_values) ? source.widgets_values : [];
+    if (!target || values.length === 0) continue;
+    if (source.type === "ResizeImageMaskNode" && values.length >= 3 && target.inputs.resize_type === undefined) {
+      target.inputs.resize_type = { "scale longer dimension": { longer_size: values[1] } };
+      if (target.inputs.scale_method === undefined) target.inputs.scale_method = values[2];
+      continue;
+    }
+    if (!fields) continue;
+    for (let index = 0; index < fields.length && index < values.length; index += 1) {
+      const field = fields[index];
+      if (target.inputs[field] === undefined) target.inputs[field] = values[index];
+    }
+  }
+  for (const node of Object.values(graph)) {
+    if (node?.class_type !== "ComfyMathExpression") continue;
+    const dynamicValues = { ...(node.inputs.values ?? {}) };
+    for (const [field, value] of Object.entries(node.inputs)) {
+      if (!field.startsWith("values.")) continue;
+      dynamicValues[field.slice("values.".length)] = value;
+      delete node.inputs[field];
+    }
+    if (Object.keys(dynamicValues).length) node.inputs.values = dynamicValues;
+  }
+  return graph;
+}
+
+export function buildLtxScenePromptGraph(workflowPrompt, {
+  nodeIds = {},
+  audioName,
+  imageName,
+  startTimeSeconds,
+  durationSeconds,
+  positivePrompt,
+  negativePrompt,
+  filenamePrefix
+} = {}) {
+  const graph = structuredClone(workflowPrompt ?? {});
+  const resolve = (key, fallback) => String(nodeIds[key] ?? fallback);
+  const audioId = resolve("audio", "460");
+  const imageId = resolve("image", "452");
+  const positiveId = resolve("positivePrompt", "411");
+  const negativeId = resolve("negativePrompt", "419");
+  const saveId = resolve("saveVideo", "453");
+  for (const id of [audioId, imageId, positiveId, negativeId, saveId]) {
+    if (!graph[id]) throw new Error(`LTX workflow is missing configured node ${id}`);
+  }
+  const start = Number(startTimeSeconds);
+  const duration = Number(durationSeconds);
+  if (!String(audioName ?? "").trim() || !String(imageName ?? "").trim()) throw new Error("LTX scene requires uploaded audio and first-frame images");
+  if (!Number.isFinite(start) || start < 0 || !Number.isFinite(duration) || duration <= 0) throw new Error("LTX scene has invalid audio bounds");
+  if (!String(positivePrompt ?? "").trim() || !String(filenamePrefix ?? "").trim()) throw new Error("LTX scene requires a prompt and output prefix");
+
+  graph[audioId].inputs = { audio: String(audioName), start_time: start, duration };
+  graph[imageId].inputs.image = String(imageName);
+  graph[imageId].inputs.upload = "image";
+  graph[positiveId].inputs.text = String(positivePrompt);
+  graph[negativeId].inputs.text = String(negativePrompt ?? "");
+  graph[saveId].inputs.filename_prefix = String(filenamePrefix);
+  graph[saveId].inputs.format = "mp4";
+  graph[saveId].inputs.codec = { codec: "h264" };
+  return graph;
+}
+
+export async function missingModelFiles(modelRoot, required = {}) {
+  const missing = [];
+  for (const [folder, names] of Object.entries(required)) {
+    for (const name of Array.isArray(names) ? names : [names]) {
+      if (!name) continue;
+      try {
+        const info = await fs.stat(path.join(modelRoot, folder, String(name)));
+        if (!info.isFile() || info.size <= 0) missing.push(`${folder}/${name}`);
+      } catch {
+        missing.push(`${folder}/${name}`);
+      }
+    }
+  }
+  return missing;
+}
+
+export function collectComfyMedia(result, mediaKind = "images") {
+  const found = [];
+  const seen = new Set();
+  const visit = value => {
+    if (!value || typeof value !== "object") return;
+    if (Array.isArray(value)) {
+      for (const entry of value) visit(entry);
+      return;
+    }
+    const entries = Array.isArray(value[mediaKind]) ? value[mediaKind] : [];
+    for (const entry of entries) {
+      const filename = String(entry?.filename ?? "").trim();
+      if (!filename) continue;
+      const key = `${filename}\u0000${entry?.subfolder ?? ""}\u0000${entry?.type ?? ""}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      found.push({ filename, subfolder: String(entry?.subfolder ?? ""), type: String(entry?.type ?? "output") });
+    }
+    for (const [key, child] of Object.entries(value)) {
+      if (key === mediaKind) continue;
+      visit(child);
+    }
+  };
+  visit(result);
+  return found;
+}

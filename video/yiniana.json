@@ -1,0 +1,47 @@
+{
+  "character": "Yiniana",
+  "promptVersion": 2,
+  "comfyModelRoot": "~/services/comfyui/comfyui/models",
+  "identityImage": "~/Downloads/Krea2_turbo_00046_.png",
+  "identityLocks": [
+    "the exact face and facial proportions from the source image",
+    "long black hair with the neon green streak",
+    "the indigo eye-shaped hair clip",
+    "the headset microphone"
+  ],
+  "wardrobe": "a white iridescent gown with sheer mesh sleeves; in explicitly sacred or ceremonial scenes, a flowing white himation draped over her shoulders",
+  "imageEdit": {
+    "backend": "qwen-image-edit-2511",
+    "profileName": "image_qwen_image_edit_2511_int8",
+    "workflowFile": "~/services/comfyui/comfyui/user/default/workflows/image_qwen_image_edit_2511_int8.json",
+    "modelFile": "qwen_image_edit_2511_int8_convrot.safetensors",
+    "clipFile": "qwen_2.5_vl_7b_fp8_scaled.safetensors",
+    "vaeFile": "qwen_image_vae.safetensors",
+    "loraFile": "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors",
+    "width": 1280,
+    "height": 720,
+    "steps": 40,
+    "cfg": 4,
+    "sampler": "euler",
+    "scheduler": "simple"
+  },
+  "video": {
+    "backend": "ltx-2.5-audio-to-video",
+    "profileName": "LTX 2.5 Image Audio to Video",
+    "workflowFile": "~/services/comfyui/comfyui/user/default/workflows/LTX 2.5 Image Audio to Video.json",
+    "width": 1280,
+    "height": 720,
+    "fps": 24,
+    "nodes": {
+      "positivePrompt": "411",
+      "negativePrompt": "419",
+      "image": "452",
+      "saveVideo": "453",
+      "audio": "460"
+    }
+  },
+  "proofCutPositions": [0, 0.36, 0.72],
+  "heading": "Compassion Dissolves Fear",
+  "imageStyle": "Photorealistic music-video still, natural skin texture, expressive but recognizable face, cinematic practical lighting, real locations and materials.",
+  "negativePrompt": "different person, altered face, changed facial proportions, short hair, missing green streak, missing eye-shaped hair clip, missing headset microphone, unrelated outfit, text, logo, watermark, extra fingers, malformed hands, duplicate person"
+}
