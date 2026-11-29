@@ -160,6 +160,13 @@ test("a channel says what kind of song it sings", () => {
   assert.deepEqual(channels[1].lanes, ["jesus", "christ"]);
 });
 
+test("all configured channels share the lane rotation and night keeps its own lyric form", async () => {
+  const channels = parseChannels(await fs.readFile(new URL("../radio/channels.txt", import.meta.url), "utf8"));
+  assert.equal(channels.length, 3, "the three programmes are configured");
+  assert.ok(channels.every((channel) => channel.everyLane), "every channel carries the shared lane list");
+  assert.equal(channels.find((channel) => channel.name === "night")?.kind, "night");
+});
+
 test("a channel carries its folder, which is its programme", () => {
   const channels = parseChannels([
     "day | ace-step | 128 | - | *",

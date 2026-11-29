@@ -219,7 +219,10 @@ export async function collectTopicExcerpts({
       .join("\n");
     const section = `${body}\n`;
     const size = Buffer.byteLength(section, "utf8");
-    if (bytes + size > maxSourceBytes) break;
+    // A random first candidate can be larger than the whole source budget.
+    // Skip it and keep looking: stopping here made a valid topic appear to
+    // have no excerpts whenever the draw started with one oversized file.
+    if (bytes + size > maxSourceBytes) continue;
     sections.push(section);
     bytes += size;
     usedFiles.push(relative);
@@ -376,18 +379,39 @@ export function verifySongStructure(text, { profile = "day", minWords = 190, max
     parts.every((part, index) => {
       const lineCount = part.lines.length;
       const sectionWords = wordsIn(part.lines);
-      if (part.tag === "verse") return lineCount === 6 && sectionWords >= 38 && sectionWords <= 42;
+      if (part.tag === "verse") return lineCount === 6 && sectionWords >= 36 && sectionWords <= 42 &&
+        part.lines.every((line) => {
+          const lineWords = line.match(/[A-Za-z']+/gu)?.length ?? 0;
+          return lineWords >= 5 && lineWords <= 7;
+        });
       if (part.tag === "chorus") {
-        return lineCount === 4 && (index !== 2 || (sectionWords >= 38 && sectionWords <= 40));
+        if (lineCount !== 4 || wordsIn([part.lines[0]]) !== 6) return false;
+        if (index === 2) {
+          return sectionWords >= 36 && sectionWords <= 42 && part.lines.slice(1).every((line) => {
+            const lineWords = wordsIn([line]);
+            return lineWords >= 9 && lineWords <= 11;
+          });
+        }
+        return sectionWords >= 33 && sectionWords <= 39 &&
+          part.lines[1] && wordsIn([part.lines[1]]) >= 9 && wordsIn([part.lines[1]]) <= 11 &&
+          part.lines[2] && wordsIn([part.lines[2]]) >= 9 && wordsIn([part.lines[2]]) <= 11 &&
+          wordsIn([part.lines[3]]) === 9;
       }
-      if (part.tag === "bridge") return lineCount === 4 && sectionWords >= 30 && sectionWords <= 34;
-      if (part.tag === "outro") return lineCount === 3 && sectionWords >= 16 && sectionWords <= 20;
+      if (part.tag === "bridge") return lineCount === 4 && sectionWords >= 30 && sectionWords <= 34 &&
+        part.lines.every((line) => {
+          const lineWords = wordsIn([line]);
+          return lineWords >= 6 && lineWords <= 9;
+        });
+      if (part.tag === "outro") return lineCount === 3 && sectionWords >= 16 && sectionWords <= 20 &&
+        part.lines.every((line) => {
+          const lineWords = wordsIn([line]);
+          return lineWords >= 5 && lineWords <= 7;
+        });
       return false;
     }) &&
     choruses.length === 2 &&
-    wordsIn([choruses[0].lines[0]]) >= 4 &&
-    wordsIn([choruses[0].lines[0]]) <= 8 &&
-    (wordsIn([choruses[1].lines[3]]) >= 8 && wordsIn([choruses[1].lines[3]]) <= 10) &&
+    wordsIn([choruses[0].lines[0]]) === 6 &&
+    wordsIn([choruses[1].lines[3]]) === 9 &&
     wordsIn(choruses[1].lines) === wordsIn(choruses[0].lines.slice(0, 3)) + wordsIn([choruses[1].lines[3]])
   );
   return {

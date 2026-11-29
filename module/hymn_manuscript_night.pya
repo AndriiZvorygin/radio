@@ -2,30 +2,30 @@ from filename "./hymn_manuscript_core.pya" to name core be import do
 
 su name mind configure be map def
   su name think ob bool lie ya
-  su name max tokens ob num 140 ya
+  su name max tokens ob num 64 ya
 prah
 
 exists su name night hook prompt ob text quoted.text.Write one fixed hook for a calm night hymn.
 
-Use 4 to 8 words. Make it source-grounded, present-tense, easy to sing slowly, and memorable when repeated. Prefer a quiet image or shared experience over an instruction. Avoid generic filler and second-person address. Return only the hook line..text.quoted be text ya
+Write exactly six words. Make the hook source-grounded, present-tense, easy to sing slowly, and memorable when repeated. Prefer a quiet image or shared experience over an instruction. Avoid generic filler and second-person address. Return only the hook line..text.quoted be text ya
 exists su name night verse one prompt ob text quoted.text.Write the opening verse of a calm, reflective night hymn.
 
-Write exactly six short lines, about 38 to 42 words total. Each line should be easy to sing in one breath. Use a quiet, concrete scene grounded in the source brief. Stay with shared experience; do not instruct the listener. Keep the wording distinct from the hook and chorus. Plain lyric lines only..text.quoted be text ya
+Write exactly six lyric lines. Each line must contain exactly six words, for exactly 36 words total. Count words separated by spaces. Put one line on each line; do not combine lines or add blank lines. Do not number the lines or add extra words for rhyme. Use a concrete scene grounded in the source brief. Keep each line calm and distinct from the hook and chorus. Stay with shared experience; do not instruct the listener. Return only the six plain lyric lines..text.quoted be text ya
 exists su name night verse two prompt ob text quoted.text.Write the second verse of the same calm, reflective night hymn.
 
-Write exactly six short lines, about 38 to 42 words total. Each line should be easy to sing in one breath. Develop a different source-grounded aspect from the first verse, with a quiet concrete image or action. Do not repeat its wording or tell the listener what to do. Plain lyric lines only..text.quoted be text ya
+Write exactly six lyric lines. Each line must contain exactly six words, for exactly 36 words total. Count words separated by spaces. Put one line on each line; do not combine lines or add blank lines. Do not number the lines or add extra words for rhyme. Develop a different source-grounded aspect from the first verse, with a quiet concrete image or action. Keep each line calm and distinct from the first verse and hook. Do not instruct the listener. Return only the six plain lyric lines..text.quoted be text ya
 exists su name night chorus prompt ob text quoted.text.Write the four-line chorus of a calm night hymn.
 
-Write about 38 to 40 words in four short, breath-length lines. Line one must be the fixed hook exactly, word for word. Make the remaining lines quiet, memorable, and grounded in the teaching. Prefer shared witness over instruction. The final chorus will keep the first three lines and turn only the fourth. Plain lyric lines only..text.quoted be text ya
+Write exactly four lines and exactly 39 words. Keep line one exactly equal to the six-word hook. Write exactly eleven words on each of lines 2, 3, and 4. Count words separated by spaces; do not add rhyme words. Put one line on each line, with no blank lines or labels. Make the new lines quiet, memorable, and grounded in the teaching. Prefer shared witness over instruction. Return only the four lyric lines..text.quoted be text ya
 exists su name night final line prompt ob text quoted.text.Write one new closing line for the final chorus of a calm night hymn.
 
-Write one breath-length line of 8 to 10 words. Keep the hook and the first three chorus lines unchanged; this line alone turns their meaning toward a quiet close. Do not repeat the chorus's current fourth line. Stay faithful to the source and use shared witness rather than instruction. Plain text only..text.quoted be text ya
+Write exactly one line of nine words. Keep the hook and the first three chorus lines unchanged; this line alone turns their meaning toward a quiet close. Do not repeat the chorus's current fourth line. Stay faithful to the source and use shared witness rather than instruction. Return plain text only..text.quoted be text ya
 exists su name night bridge prompt ob text quoted.text.Write the bridge of a calm, reflective night hymn.
 
-Write four short lines, about 30 to 34 words total. Let the teaching settle into a quiet change of view, with an image that can be sung slowly and comfortably. Do not repeat a verse or issue instructions. Plain lyric lines only..text.quoted be text ya
+Write exactly four lines of eight words each, 32 words total. Count words separated by spaces. Put one line on each line, with no blank lines or labels. Let the teaching settle into a quiet change of view, with an image that can be sung slowly and comfortably. Do not repeat a verse or issue instructions. Return only the four lyric lines..text.quoted be text ya
 exists su name night outro prompt ob text quoted.text.Write a brief, peaceful outro for a night hymn.
 
-Write three short lines, 16 to 20 words total. Leave the listener with the teaching's quiet crux, not a farewell. Keep the language concrete, reflective, and easy to sing breath by breath. Plain lyric lines only..text.quoted be text ya
+Write exactly three lines of six words each, 18 words total. Count words separated by spaces. Put one line on each line, with no blank lines or labels. Leave the listener with the teaching's quiet crux, not a farewell. Keep the language concrete, reflective, and easy to sing breath by breath. Return only the three lyric lines..text.quoted be text ya
 
 exists su name night hook mind be mind fromtext name night hook prompt ya
 exists su name night verse one mind be mind fromtext name night verse one prompt ya
@@ -36,29 +36,29 @@ exists su name night bridge mind be mind fromtext name night bridge prompt ya
 exists su name night outro mind be mind fromtext name night outro prompt ya
 
 su name night hook checks be series def
-  su name word_min ob num 4 ya
-  su name word_max ob num 8 ya
+  su name word_min ob num 6 ya
+  su name word_max ob num 6 ya
   su name line_count_min ob num 1 ya
   su name line_count_max ob num 1 ya
 prah
 
 su name night verse checks be series def
-  su name word_min ob num 38 ya
+  su name word_min ob num 36 ya
   su name word_max ob num 42 ya
   su name line_count_min ob num 6 ya
   su name line_count_max ob num 6 ya
 prah
 
 su name night chorus checks be series def
-  su name word_min ob num 38 ya
-  su name word_max ob num 40 ya
+  su name word_min ob num 36 ya
+  su name word_max ob num 42 ya
   su name line_count_min ob num 4 ya
   su name line_count_max ob num 4 ya
 prah
 
 su name night final line checks be series def
-  su name word_min ob num 8 ya
-  su name word_max ob num 10 ya
+  su name word_min ob num 9 ya
+  su name word_max ob num 9 ya
   su name line_count_min ob num 1 ya
   su name line_count_max ob num 1 ya
 prah
@@ -78,7 +78,7 @@ su name night outro checks be series def
 prah
 
 su name night hook stage from text source with text hint to name text hook out be ceremony def
-  su name night hook request begin stage ob text "SOURCE BRIEF:\n" to name text night hook request be text do
+  su name night hook request begin stage ob text "TARGET_WORDS: 6\nSOURCE BRIEF:\n" to name text night hook request be text do
   ob text of from of this to name text night hook request be plus do
   ob text "\n\nHOOK_HINT:\n" to name text night hook request be plus do
   ob text of with of this to name text night hook request be plus do
@@ -87,7 +87,7 @@ su name night hook stage from text source with text hint to name text hook out b
 prah
 
 su name night verse one stage from text source with text hook to name text verse out be ceremony def
-  su name night verse one request begin stage ob text "TARGET_WORDS: 38-42\nTARGET_TOTAL_WORDS: 190-220\nSOURCE BRIEF:\n" to name text night verse one request be text do
+  su name night verse one request begin stage ob text "TARGET_WORDS: 36\nTARGET_LINE_WORDS: 6\nTARGET_TOTAL_WORDS: 190-220\nSOURCE BRIEF:\n" to name text night verse one request be text do
   ob text of from of this to name text night verse one request be plus do
   ob text "\n\nFIXED HOOK:\n" to name text night verse one request be plus do
   ob text of with of this to name text night verse one request be plus do
@@ -95,19 +95,17 @@ su name night verse one stage from text source with text hook to name text verse
   su name verse one out ret
 prah
 
-su name night verse two stage from text source with text hook and text verse one to name text verse out be ceremony def
-  su name night verse two request begin stage ob text "TARGET_WORDS: 38-42\nTARGET_TOTAL_WORDS: 190-220\nSOURCE BRIEF:\n" to name text night verse two request be text do
+su name night verse two stage from text source with text context to name text verse out be ceremony def
+  su name night verse two request begin stage ob text "TARGET_WORDS: 36\nTARGET_LINE_WORDS: 6\nTARGET_TOTAL_WORDS: 190-220\nSOURCE BRIEF:\n" to name text night verse two request be text do
   ob text of from of this to name text night verse two request be plus do
-  ob text "\n\nFIXED HOOK:\n" to name text night verse two request be plus do
+  ob text "\n\nFIXED HOOK AND VERSE ONE:\n" to name text night verse two request be plus do
   ob text of with of this to name text night verse two request be plus do
-  ob text "\n\nVERSE ONE (write a distinct development):\n" to name text night verse two request be plus do
-  ob text of and of this to name text night verse two request be plus do
   su name verse two stage from text of ob of night verse two request for name night verse two mind accordingto name night verse checks to name text verse two out be core section verify do
   su name verse two out ret
 prah
 
 su name night chorus stage from text source with text hook to name text chorus out be ceremony def
-  su name night chorus request begin stage ob text "TARGET_WORDS: 38-40\nTARGET_TOTAL_WORDS: 190-220\nSOURCE BRIEF:\n" to name text night chorus request be text do
+  su name night chorus request begin stage ob text "TARGET_WORDS: 39\nTARGET_LINE_WORDS: hook=6, others=11\nTARGET_TOTAL_WORDS: 190-220\nSOURCE BRIEF:\n" to name text night chorus request be text do
   ob text of from of this to name text night chorus request be plus do
   ob text "\n\nHOOK_PHRASE (line one exactly):\n" to name text night chorus request be plus do
   ob text of with of this to name text night chorus request be plus do
@@ -117,7 +115,7 @@ su name night chorus stage from text source with text hook to name text chorus o
 prah
 
 su name night final chorus build from text chorus with text source to name text final chorus out be ceremony def
-  su name night final line request begin stage ob text "TARGET_WORDS: 8-10\nSOURCE BRIEF:\n" to name text night final line request be text do
+  su name night final line request begin stage ob text "TARGET_WORDS: 9\nSOURCE BRIEF:\n" to name text night final line request be text do
   ob text of with of this to name text night final line request be plus do
   ob text "\n\nCHORUS (keep the first three lines exactly):\n" to name text night final line request be plus do
   ob text of from of this to name text night final line request be plus do
@@ -139,21 +137,17 @@ su name night final chorus build from text chorus with text source to name text 
   su name final chorus out ret
 prah
 
-su name night bridge stage from text source with text verse one and text verse two and text chorus to name text bridge out be ceremony def
-  su name night bridge request begin stage ob text "TARGET_WORDS: 30-34\nSOURCE BRIEF:\n" to name text night bridge request be text do
+su name night bridge stage from text source with text context to name text bridge out be ceremony def
+  su name night bridge request begin stage ob text "TARGET_WORDS: 32\nTARGET_LINE_WORDS: 8\nSOURCE BRIEF:\n" to name text night bridge request be text do
   ob text of from of this to name text night bridge request be plus do
-  ob text "\n\nVERSE ONE:\n" to name text night bridge request be plus do
+  ob text "\n\nEARLIER VERSES AND CHORUS:\n" to name text night bridge request be plus do
   ob text of with of this to name text night bridge request be plus do
-  ob text "\n\nVERSE TWO:\n" to name text night bridge request be plus do
-  ob text of and of this to name text night bridge request be plus do
-  ob text "\n\nCHORUS:\n" to name text night bridge request be plus do
-  ob text of and of and of this to name text night bridge request be plus do
   su name bridge stage from text of ob of night bridge request for name night bridge mind accordingto name night bridge checks to name text bridge out be core section verify do
   su name bridge out ret
 prah
 
 su name night outro stage from text source with text final chorus to name text outro out be ceremony def
-  su name night outro request begin stage ob text "TARGET_WORDS: 16-20\nSOURCE BRIEF:\n" to name text night outro request be text do
+  su name night outro request begin stage ob text "TARGET_WORDS: 18\nTARGET_LINE_WORDS: 6\nSOURCE BRIEF:\n" to name text night outro request be text do
   ob text of from of this to name text night outro request be plus do
   ob text "\n\nFINAL CHORUS:\n" to name text night outro request be plus do
   ob text of with of this to name text night outro request be plus do
@@ -182,9 +176,19 @@ su name hymn manuscript draft from text source to name text manuscript out be ce
   su name source brief stage from text of ob of night source to name text hymn source brief be core source analysis do
   su name night hook stage from text of ob of hymn source brief with text "" to name text hook out be night hook stage do
   su name verse one stage from text of ob of hymn source brief with text of ob of hook out to name text verse one out be night verse one stage do
-  su name verse two stage from text of ob of hymn source brief with text of ob of hook out and text of ob of verse one out to name text verse two out be night verse two stage do
+  su name verse two context begin stage ob text "FIXED HOOK:\n" to name text verse two context be text do
+  ob name text hook out to name text verse two context be plus do
+  ob text "\n\nVERSE ONE (write a distinct development):\n" to name text verse two context be plus do
+  ob name text verse one out to name text verse two context be plus do
+  su name verse two stage from text of ob of hymn source brief with text of ob of verse two context to name text verse two out be night verse two stage do
   su name chorus stage from text of ob of hymn source brief with text of ob of hook out to name text chorus out be night chorus stage do
-  su name bridge stage from text of ob of hymn source brief with text of ob of verse one out and text of ob of verse two out and text of ob of chorus out to name text bridge out be night bridge stage do
+  su name bridge context begin stage ob text "VERSE ONE:\n" to name text bridge context be text do
+  ob name text verse one out to name text bridge context be plus do
+  ob text "\n\nVERSE TWO:\n" to name text bridge context be plus do
+  ob name text verse two out to name text bridge context be plus do
+  ob text "\n\nCHORUS:\n" to name text bridge context be plus do
+  ob name text chorus out to name text bridge context be plus do
+  su name bridge stage from text of ob of hymn source brief with text of ob of bridge context to name text bridge out be night bridge stage do
   su name final chorus stage from text of ob of chorus out with text of ob of hymn source brief to name text final chorus out be night final chorus build do
   su name outro stage from text of ob of hymn source brief with text of ob of final chorus out to name text outro out be night outro stage do
   su name night sheet stage to name text manuscript out be night sheet assemble do

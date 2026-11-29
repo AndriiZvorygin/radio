@@ -47,8 +47,8 @@ test("the night refinery registers text and filename source signatures", async (
     'su name demo from text "A quiet source" to name text song be hymn manuscript do',
     'su name demo from filename "quiz/fixtures/ramblings.txt" to name text song be hymn manuscript do',
     'su name demo from text "A quiet source" with text "A hook" to name text section be night hook stage do',
-    'su name demo from text "A quiet source" with text "A hook" and text "Verse one" to name text section be night verse two stage do',
-    'su name demo from text "A quiet source" with text "Verse one" and text "Verse two" and text "A chorus" to name text section be night bridge stage do',
+    'su name demo from text "A quiet source" with text "A hook\\nVerse one" to name text section be night verse two stage do',
+    'su name demo from text "A quiet source" with text "Verse one\\nVerse two\\nA chorus" to name text section be night bridge stage do',
     'su name demo from text "A chorus" with text "A quiet source" to name text section be night final chorus build do',
     'su name demo from text "A source" with text "A lyric" to name text pass be core source thrust checked do'
   ]) {
@@ -60,6 +60,10 @@ test("the night refinery registers text and filename source signatures", async (
 test("the night lyric example parses without running its model calls", async () => {
   const source = await fs.readFile("world/house/radio/examples/yiniana-radio-hymn-night.pya", "utf8");
   assert.doesNotThrow(() => parse(source));
+  const declaration = source.split(/\r?\n/u).find((line) => line.includes("be input ya"));
+  assert.match(declaration, /^ob ve text text topic text text radio_dir text text teaching_name text text song_name text text word_budget be input ya$/u,
+    "the night example declares each input through the standard text transport");
+  assert.match(source, /ob name text word_budget to name radio verify command be plus do/u);
 });
 
 test("the night refinery reaches the shared deterministic lyric gates", async () => {
@@ -93,10 +97,23 @@ test("the night assembler writes its short form with exact section tags", async 
 test("the night prompts call for short, breath-length sections", async () => {
   const text = await fs.readFile("world/house/radio/module/hymn_manuscript_night.pya", "utf8");
 
-  assert.match(text, /Write exactly six short lines, about 38 to 42 words total/u);
-  assert.match(text, /about 38 to 40 words in four short, breath-length lines/u);
-  assert.match(text, /Write four short lines, about 30 to 34 words total/u);
-  assert.match(text, /Write three short lines, 16 to 20 words total/u);
-  assert.match(text, /su name night verse checks be series def[\s\S]*?su name word_min ob num 38 ya[\s\S]*?su name word_max ob num 42 ya/u);
+  assert.match(text, /exactly six lyric lines\. Each line must contain exactly six words, for exactly 36 words total/u);
+  assert.match(text, /TARGET_LINE_WORDS: 6/u);
+  assert.match(text, /su name max tokens ob num 64 ya/u);
+  assert.match(text, /exactly four lines and exactly 39 words/u);
+  assert.match(text, /exactly eleven words on each of lines 2, 3, and 4/u);
+  assert.match(text, /exactly four lines of eight words each, 32 words total/u);
+  assert.match(text, /exactly three lines of six words each, 18 words total/u);
+  assert.match(text, /su name night hook checks be series def[\s\S]*?su name word_min ob num 6 ya[\s\S]*?su name word_max ob num 6 ya/u);
+  assert.match(text, /su name night verse checks be series def[\s\S]*?su name word_min ob num 36 ya[\s\S]*?su name word_max ob num 42 ya/u);
+  assert.match(text, /su name night chorus checks be series def[\s\S]*?su name word_min ob num 36 ya[\s\S]*?su name word_max ob num 42 ya/u);
   assert.match(text, /su name night outro checks be series def[\s\S]*?su name word_min ob num 16 ya[\s\S]*?su name word_max ob num 20 ya/u);
+});
+
+test("night stages combine earlier sections into a single typed context", async () => {
+  const text = await fs.readFile("world/house/radio/module/hymn_manuscript_night.pya", "utf8");
+
+  assert.match(text, /su name night verse two stage from text source with text context/u);
+  assert.match(text, /su name night bridge stage from text source with text context/u);
+  assert.doesNotMatch(text, /with text[^\n]*and text/u);
 });

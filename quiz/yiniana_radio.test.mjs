@@ -244,12 +244,12 @@ test("the station builds its programmes from the channels", async () => {
   assert.ok(night, "the station has a night programme");
   assert.ok(day.contract.has("ace-step-love.mp3"), "a lane of the day programme is in its contract");
   assert.ok(day.contract.has("az-god-remembers.mp3"), "a song of the house is in the day programme");
-  // A night render whose words were too dense for a slow song plays in the day
-  // programme: the rotation names it, and the day contract holds the names.
+  // The rotation can name an explicit file in addition to the shared lanes.
   assert.ok(day.contract.has("night-peace.mp3"), "a song the rotation names is in the day programme");
-  assert.ok(night.contract.has("night-god-remembers.mp3"), "a lane of the night programme is in its contract");
+  assert.ok(night.contract.has("night-love.mp3"), "night carries the shared topic lanes");
+  assert.ok(night.contract.has("night-peace.mp3"), "peace is a shared lane on night");
+  assert.ok(!night.contract.has("night-god-remembers.mp3"), "the contract contains shared topics, not legacy out-of-list lanes");
   assert.ok(!night.contract.has("az-god-remembers.mp3"), "the house songs do not play in the night programme");
-  assert.ok(!night.contract.has("night-peace.mp3"), "a lane the night programme gave up is not in it");
   assert.equal(night.contract.size, night.lanes.length, "the contract holds the lanes of the programme");
   forget();
 });

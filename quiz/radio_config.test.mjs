@@ -15,13 +15,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { interpret } from "../../../../program/bridge/index.mjs";
-import { resolveConfigBool } from "../../../../program/configure/env.mjs";
+import { resolveConfigBool, resolveConfigNum } from "../../../../program/configure/env.mjs";
 import { loadDefaultConfig } from "../../../../command/run_pya_helpers.mjs";
 import { PYASH_ROOT } from "../program/library/roots.mjs";
 import { chooseSongStyle, styleDeciderFromConfig } from "../command/yiniana_producer.mjs";
 
 test("the default config loads the station's settings", async () => {
   await loadDefaultConfig({ cwd: PYASH_ROOT, interpretFn: interpret });
+  assert.equal(resolveConfigNum("radio rebuild count"), 0, "filled lanes are not automatically replaced");
 });
 
 test("the style of a song is chosen per song, by default", () => {

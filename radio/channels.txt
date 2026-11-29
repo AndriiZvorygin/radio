@@ -37,11 +37,10 @@ day | ace-step | 128 | electronic symphony, electroclash techno, mature adult Eu
 # drum kit, a sparse band, and lines taken breath by breath instead of a
 # monotone rush over a dance beat.
 #
-# Only a lane whose words are sparse enough to be sung slowly belongs here. A
-# song is as long as its words take to sing, so a dense sheet forced into a
-# slow channel is a song that rushes: those renders were moved to the day
-# programme, where their density is the pace the channel already keeps.
-night | night | 75 | plain Mennonite hymn, mature adult female vocals, warm alto lead with soft male response, unhurried speech-singing verses, clear dry vocals, congregational call and response, gentle fingerpicked acoustic guitar, upright piano, warm cello, harmonium pad, brushed snare, no drum kit, wide natural room reverb, sparse arrangement, lines taken breath by breath, chorus joined by a quiet congregation | god-remembers, silence, prayer, grace, meditation, hardest-chapters | night
+# Night shares the full lane list with day and Christian. Its dedicated
+# refinery writes a shorter, breath-length lyric form, and the producer checks
+# that form against the slow channel's word budget before rendering.
+night | night | 75 | plain Mennonite hymn, mature adult female vocals, warm alto lead with soft male response, unhurried speech-singing verses, clear dry vocals, congregational call and response, gentle fingerpicked acoustic guitar, upright piano, warm cello, harmonium pad, brushed snare, no drum kit, wide natural room reverb, sparse arrangement, lines taken breath by breath, chorus joined by a quiet congregation | * | night
 
 # The Christian programme: the same teaching lanes, sung as Christian songs.
 # Every song names Jesus, Christ or God, or carries a scripture reference, and

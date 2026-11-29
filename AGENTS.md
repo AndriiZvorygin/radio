@@ -197,26 +197,19 @@ station, that song predates the naming and should be given a name (see §6).
 alignment first, then the placement of sheet lines on heard words, then an
 even spread. The raw ASR is never shown to a listener.
 
-### The station keeps making songs
+### The station makes one song per lane
 
-A lane with no song gets one. That alone makes a station that fills up and then
-stands still, and it is balanced however the filling happened to go.
+Each channel carries the shared `radio/topics.txt` lane list. A lane with no
+song in a channel gets one, with that channel's own research, teaching and
+lyrics. Night uses its dedicated short-form refinery and checks its word budget
+before rendering.
 
-Every pass also **rebuilds** a lane: it reads a different subset of the corpus
-for that teaching, runs the learn pass again, writes new words, and sings them in
-the channel's voice with a style chosen for the new words. The song it replaces
-is kept in `radio/experiments/replaced/`, named for the moment it was replaced,
-so the two readings can be compared and the old one put back.
-
-That needs the research to actually differ, which it did not: the corpus is
-walked in sorted order and the source is capped at 40 files, so every rebuild of
-a topic read the same first 40 files and wrote the same song. `collectTopicExcerpts`
-now finds every file that speaks of the topic and draws a subset at random, and
-`--fresh` makes the chain learn the teaching again instead of keeping the card
-that describes the previous reading.
-
-`radio rebuild count` is how many rebuilds a pass may make; `0` leaves the
-station filling gaps only.
+Automatic rebuilds are disabled with `radio rebuild count` set to `0`. A pass
+fills missing lanes and stops when each channel has one song per lane; it does
+not replace an existing catalogue entry. The older rebuild path can draw new
+research and archive the replaced MP3, but it is not part of the current
+one-song-per-lane policy. Another version of each lane is deferred until the
+YUE2 flow can publish it as a distinct song.
 
 ### How long a song may be, and what fits
 
@@ -251,12 +244,12 @@ the word budget without silently pruning that form.
 ### Balance
 
 `program/library/balance.mjs` counts what the catalogue holds per lane and per
-channel voice, and `pickRebuildLane` draws a lane to rebuild weighted toward the
-lanes that hold the fewest songs — so rebuilding repairs balance as it goes.
+channel voice. Its rebuild picker favors lanes with fewer songs, but normal
+production currently only fills missing channel/lane entries.
 
-A small channel is not a channel that wants fewer songs. Night holds fewer lanes
-because few sheets are sparse enough to be sung slowly, so a lane is compared
-with the lanes of its own channel, never with the whole catalogue.
+Each channel carries the shared lanes, and balance compares a lane with the
+other lanes of its own channel. Night keeps its slower voice through the shorter
+lyric form and its fit check, not through a smaller lane list.
 
 Every song carries its lane in the ID3 genre frame (`TCON`), not only in the tail
 of the comment: a song's lane is something the station counts, and prose is not
@@ -353,10 +346,10 @@ From pyash's `AGENTS.md`, plus what is specific here:
 **Add a lane.** Add the word to `radio/topics.txt`, in the section that matches
 it. **Check the corpus supports it first** — `grep -rli "<word>"
 /home/htaf/channelingtxt | wc -l` should be 40 or more sessions. Below that the
-lane runs dry and its rebuilds keep circling the same small pool. Say the count
-in the commit; `delusion` sits exactly on the floor at 40 for the whole word
-family. For a slow channel, also add it to the night line of
-`radio/channels.txt`.
+lane runs dry and its source pool is too small to support fresh research. Say
+the count in the commit; `delusion` sits exactly on the floor at 40 for the
+whole word family. All channels carry `*`, so a lane added here is available to
+night as well; the night refinery writes the shorter form.
 
 **Add a channel.** Add a line to `radio/channels.txt`. The engine is the voice
 *and* the folder: its songs are `audio/<engine>/<engine>-<topic>.mp3` and carry

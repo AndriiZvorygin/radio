@@ -144,6 +144,29 @@ test("collectTopicExcerpts stays inside its bounds", async () => {
   await fs.rm(root, { recursive: true, force: true });
 });
 
+test("collectTopicExcerpts skips an oversized random file and keeps searching", async () => {
+  const root = await makeTempDir("lyrics-chain-");
+  const small = path.join(root, "small.txt");
+  const large = path.join(root, "large.txt");
+  await fs.writeFile(small, "Love rests quietly here.\n", "utf8");
+  await fs.writeFile(large, `Love ${"gentle ".repeat(50)}\n`, "utf8");
+
+  const result = await collectTopicExcerpts({
+    corpusDir: root,
+    topic: "love",
+    files: [small, large],
+    random: () => 0,
+    contextLines: 0,
+    maxSourceBytes: 64
+  });
+
+  assert.deepEqual(result.files, ["small.txt"], "an oversized draw does not starve a valid excerpt");
+  assert.match(result.text, /Love rests quietly here/u);
+  assert.ok(Buffer.byteLength(result.text, "utf8") <= 64, "the source budget remains enforced");
+
+  await fs.rm(root, { recursive: true, force: true });
+});
+
 test("writeFileAtomic leaves the target in place and no temp file behind", async () => {
   const root = await makeTempDir("lyrics-chain-");
   const target = path.join(root, "nested", "song.txt");
@@ -283,7 +306,7 @@ function nightSheet() {
   };
   const verse = [7, 7, 7, 7, 7, 7].map((count) => lineOf(count, "We rest")).join("\n");
   const hook = "We rest beneath the quiet stars";
-  const chorus = [hook, lineOf(11, "Our hands"), lineOf(11, "We listen"), lineOf(12, "The room")].join("\n");
+  const chorus = [hook, lineOf(11, "Our hands"), lineOf(11, "We listen"), lineOf(11, "The room")].join("\n");
   const closing = [hook, lineOf(11, "Our hands"), lineOf(11, "We listen"), lineOf(9, "The dawn")].join("\n");
   const bridge = [8, 8, 8, 8].map((count) => lineOf(count, "The still room")).join("\n");
   const outro = [6, 6, 6].map((count) => lineOf(count, "We carry" )).join("\n");
@@ -302,15 +325,41 @@ test("verifySongStructure accepts the night form, refrain turn and word target",
   const verdict = verifySongStructure(sheet, { profile: "night", maxWords: 220 });
 
   assert.equal(verdict.ok, true);
-  assert.equal(verdict.words, 211);
+  assert.equal(verdict.words, 210);
   assert.equal(verdict.wordCountValid, true);
   assert.equal(verdict.nightChorusValid, true);
   assert.deepEqual(verdict.tags, ["verse", "verse", "chorus", "bridge", "chorus", "outro"]);
 });
 
+test("verifySongStructure accepts the 36-word night verse and rejects overlong breaths", () => {
+  const shortVerse = [
+    "We rest beneath the quiet stars",
+    "Our hands keep the kettle warm",
+    "We hear the old house settle",
+    "The room grows still around us",
+    "Night folds gently over our room",
+    "Our quiet breath moves at dawn"
+  ].join("\n");
+  const blocks = nightSheet().split("\n\n");
+  blocks[0] = `[Verse]\n${shortVerse}`;
+  blocks[1] = `[Verse]\n${shortVerse}`;
+  const shortVerdict = verifySongStructure(blocks.join("\n\n"), { profile: "night", maxWords: 220 });
+  assert.equal(shortVerdict.ok, true);
+  assert.equal(shortVerdict.words, 198);
+
+  const longBreath = nightSheet().split("\n\n");
+  const verseLines = longBreath[0].split("\n");
+  verseLines[1] = "We rest beneath every quiet silver star tonight";
+  verseLines[2] = "We rest beneath the quiet stars";
+  longBreath[0] = verseLines.join("\n");
+  const breathVerdict = verifySongStructure(longBreath.join("\n\n"), { profile: "night", maxWords: 220 });
+  assert.equal(breathVerdict.nightSectionsValid, false);
+  assert.equal(breathVerdict.ok, false);
+});
+
 test("verifySongStructure refuses an over-budget or malformed night chorus", () => {
   const sheet = nightSheet();
-  assert.equal(verifySongStructure(sheet, { profile: "night", maxWords: 210 }).wordCountValid, false);
+  assert.equal(verifySongStructure(sheet, { profile: "night", maxWords: 209 }).wordCountValid, false);
 
   const parts = sheet.split("\n\n");
   const firstChorus = parts[2].split("\n");

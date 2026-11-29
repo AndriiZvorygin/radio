@@ -98,7 +98,7 @@ function nightSheetFixture() {
     "We rest beneath the quiet stars",
     lineOf(11, "Our hands"),
     lineOf(11, "We listen"),
-    lineOf(12, "The room")
+    lineOf(11, "The room")
   ].join("\n");
   const closing = [
     "We rest beneath the quiet stars",
@@ -1107,7 +1107,7 @@ test("a rebuild of a night lane researches the words instead of copying the old 
   await produce({
     repoRoot: root,
     lanesFile: "radio/topics.txt",
-    channels: channelsOf("night | night | 75 | plain Mennonite hymn | peace", ["peace"]),
+    channels: channelsOf("night | night | 75 | plain Mennonite hymn | peace | night", ["peace"]),
     engines: ["night"],
     workflows: { night: "audio_ace_step_1_5_xl_turbo" },
     durations: { night: 240 },
@@ -1118,8 +1118,8 @@ test("a rebuild of a night lane researches the words instead of copying the old 
     minRecovery: 10,
     rebuildPerRun: 1,
     // The song step, stubbed: a rebuild writes NEW words for the lane.
-    sheet: async ({ topic, rebuild }) => {
-      research.push(rebuild);
+    sheet: async ({ topic, rebuild, kind }) => {
+      research.push({ rebuild, kind });
       const lanePath = path.join(radio, "lyrics", `song-${topic}.txt`);
       await fs.writeFile(lanePath, "[Verse]\nThe new words of the lane\n", "utf8");
       const own = path.join(radio, "lyrics", `song-night-${topic}.txt`);
@@ -1138,7 +1138,7 @@ test("a rebuild of a night lane researches the words instead of copying the old 
     log: () => {}
   });
 
-  assert.deepEqual(research, [true], "the rebuild asked for fresh words");
+  assert.deepEqual(research, [{ rebuild: true, kind: "night" }], "the rebuild asked for fresh night words");
 
   await fs.rm(root, { recursive: true, force: true });
 });

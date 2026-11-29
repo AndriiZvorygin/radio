@@ -623,7 +623,7 @@ async function ensureSheet({ repoRoot, topic, radioDirectory, engine = "", own =
       "ob", "text", radioDirectory, "to", "name", "radio_dir", "ya",
       "ob", "text", teachingStem, "to", "name", "teaching_name", "ya",
       "ob", "text", sheetStem, "to", "name", "song_name",
-      ...(isNight ? ["ob", "num", String(wordBudget), "to", "name", "word_budget"] : [])
+      ...(isNight ? ["ob", "text", String(wordBudget), "to", "name", "word_budget"] : [])
     ], { cwd: repoRoot, label: "song sheet" });
     await fs.access(words.sheetPath);
   } catch (error) {
@@ -723,9 +723,8 @@ export async function produce({
     summary.published = published.length;
     let queue = work.slice(0, Math.max(1, songsPerRun));
     if (!queue.length) {
-      // Every lane the rotation names already has its song. The station can
-      // still make a new one: a lane is researched again and sung again, so the
-      // teaching gets a second reading rather than the station standing still.
+      // Every lane the rotation names already has its song. New readings are
+      // opt-in through rebuildPerRun; zero leaves the catalogue untouched.
       if (rebuilt >= rebuildPerRun) {
         log("the catalogue holds every song of the rotation");
         break;
@@ -749,6 +748,7 @@ export async function produce({
         bpm: Number(channel.bpm ?? 0),
         style: String(channel.style ?? ""),
         own: Boolean(channel.own),
+        kind: String(channel.kind ?? "song"),
         rebuild: true
       }];
       rebuilt += 1;
@@ -1140,9 +1140,7 @@ export async function startProducer({ cwd = process.cwd() } = {}) {
     minRecovery: resolveConfigNum("radio producer min recovery") ?? DEFAULT_MIN_RECOVERY,
     cardDepth: resolveConfigText("radio card depth") ?? DEFAULT_CARD_DEPTH,
     styleFor: styleDeciderFromConfig(),
-    // A pass that finds every lane filled still makes a song: a lane is
-    // researched again and sung again, so the station keeps turning over new
-    // readings of its teachings instead of standing still.
+    // A full catalogue stays untouched unless rebuilds are explicitly enabled.
     rebuildPerRun: resolveConfigNum("radio rebuild count") ?? 0,
     loop: resolveConfigBool("radio producer loop") ?? false,
     pauseSeconds: resolveConfigNum("radio producer pause seconds") ?? 0,

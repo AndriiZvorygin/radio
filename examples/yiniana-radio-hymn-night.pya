@@ -1,6 +1,6 @@
 from filename "../module/hymn_manuscript_night.pya" to name hymn manuscript be import do
 
-ob ve text text topic text text radio_dir text text teaching_name text text song_name num word_budget be input ya
+ob ve text text topic text text radio_dir text text teaching_name text text song_name text text word_budget be input ya
 
 ob name text radio_dir to name text radio teaching path be text do
 ob text "/lyrics/" to name radio teaching path be plus do
@@ -20,5 +20,5 @@ su name radio song artifact ob name text radio song out to filename of ob of rad
 ob text "node world/house/radio/command/yiniana_lyrics_chain.mjs --verify-song " to name radio verify command be plus do
 ob name text radio song path to name radio verify command be plus do
 ob text " --profile night --max-words " to name radio verify command be plus do
-ob num of ob of word_budget to name radio verify command be plus do
+ob name text word_budget to name radio verify command be plus do
 ob name text radio verify command be command do

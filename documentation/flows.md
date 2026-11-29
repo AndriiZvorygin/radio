@@ -216,10 +216,10 @@ call back out of the loop.
    edges).
 2. **Check the corpus supports it**: `grep -rli "<word>" /home/htaf/channelingtxt
    | wc -l` should be **40 or more sessions**. Below that the lane runs dry, and
-   its rebuilds keep circling the same small pool. State the count in the commit.
-3. The day and christian channels carry `*`, so both pick it up. A slow channel
-   names its lanes — add it to the `night` line of `radio/channels.txt` only if
-   its words are sparse enough to be sung slowly.
+   its source pool is too small to support fresh research. State the count in
+   the commit.
+3. All channels carry `*`, so each picks up the lane. Night uses its own short
+   lyric refinery and word-budget check to fit the slower pace.
 
 ---
 
