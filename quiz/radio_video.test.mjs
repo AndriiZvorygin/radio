@@ -243,7 +243,7 @@ test("home-relative configuration paths are expanded", () => {
   assert.equal(expandHomePath("/tmp/yiniana.png", "/home/example"), "/tmp/yiniana.png");
 });
 
-test("proof and render examples parse and call the shared video module", async () => {
+test("proof and render examples are Pyash refineries that call the shared video module", async () => {
   const moduleText = await fs.readFile(path.join(HOUSE_ROOT, "module", "radio_video.pya"), "utf8");
   assert.match(moduleText, /radio\/command\/yiniana_video\.mjs/u);
   for (const [filename, mode] of [["yiniana-radio-video-proof.pya", "proof"], ["yiniana-radio-video.pya", "render"]]) {
@@ -252,6 +252,8 @@ test("proof and render examples parse and call the shared video module", async (
     assert.ok(sentences.length > 0, `${filename} contains a Pyash program`);
     for (const sentence of sentences) assert.doesNotThrow(() => parse(sentence), `${filename} sentence parses`);
     assert.match(source, new RegExp(`with text "${mode}"`, "u"));
+    assert.match(source, /be refinery def/u);
+    assert.match(source, /be refinery do/u);
     assert.match(source, /\.\.\/module\/radio_video\.pya/u);
   }
 });

@@ -45,8 +45,8 @@ PYA_RADIO_CATALOGUE=/home/htaf/pyac/pyash/radio/audio \
   node world/house/radio/command/yiniana_transcribe_catalogue.mjs
 
 # the music video: review three identity stills, then render the song
-node world/house/radio/command/yiniana_video.mjs christian-delusion proof
-node world/house/radio/command/yiniana_video.mjs christian-delusion render
+node command/run_pya_program.mjs world/house/radio/examples/yiniana-radio-video-proof.pya
+node command/run_pya_program.mjs world/house/radio/examples/yiniana-radio-video.pya
 ```
 
 The quizzes likewise:

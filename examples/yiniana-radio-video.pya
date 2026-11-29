@@ -1,3 +1,8 @@
 from filename "../module/radio_video.pya" to name radio video be import do
 
-su name video render stage from text "christian-delusion" with text "render" to name text video render result be radio video run do
+su name video render run be refinery def
+  su name video render stage from text "christian-delusion" with text "render" to name text video render result be radio video run do
+  ob name text video render result be write do
+prah
+
+from name video render run be refinery do

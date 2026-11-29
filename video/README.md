@@ -16,11 +16,11 @@ The workflow runs in two deliberate phases so the character can be reviewed
 before the full song is rendered:
 
 ```sh
-# from the pyash root: render three representative stills
-node world/house/radio/command/yiniana_video.mjs christian-delusion proof
+# from the pyash root: run the proof refinery and render three representative stills
+node command/run_pya_program.mjs world/house/radio/examples/yiniana-radio-video-proof.pya
 
-# after reviewing those stills: render all scenes and assemble the video
-node world/house/radio/command/yiniana_video.mjs christian-delusion render
+# after reviewing those stills: run the full-render refinery
+node command/run_pya_program.mjs world/house/radio/examples/yiniana-radio-video.pya
 ```
 
 ComfyUI must have the diffusion model, text encoder, and VAE named in the
