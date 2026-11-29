@@ -10,6 +10,20 @@ export function expandHomePath(value, home = process.env.HOME || "") {
   return input;
 }
 
+export function buildComfyInputUploadSpec(kind = "image", subfolder = "radio-video") {
+  const normalizedKind = String(kind ?? "image").trim().toLowerCase();
+  if (normalizedKind !== "image" && normalizedKind !== "audio") {
+    throw new Error(`unsupported ComfyUI input upload kind: ${normalizedKind || "empty"}`);
+  }
+  const normalizedSubfolder = String(subfolder ?? "").trim().replace(/^\/+|\/+$/gu, "");
+  return {
+    endpoint: "/upload/image",
+    field: "image",
+    contentType: normalizedKind === "audio" ? "audio/mpeg" : "image/png",
+    subfolder: normalizedKind === "audio" ? "" : normalizedSubfolder
+  };
+}
+
 export function buildVideoTimeline(cuts = [], durationSeconds) {
   const duration = Number(durationSeconds);
   if (!Number.isFinite(duration) || duration <= 0) {
@@ -321,9 +335,32 @@ export function restoreComfyWidgetInputs(promptGraph, workflow) {
     const fields = COMFY_WIDGET_FIELDS[String(source?.type ?? "")];
     const values = Array.isArray(source?.widgets_values) ? source.widgets_values : [];
     if (!target || values.length === 0) continue;
-    if (source.type === "ResizeImageMaskNode" && values.length >= 3 && target.inputs.resize_type === undefined) {
-      target.inputs.resize_type = { "scale longer dimension": { longer_size: values[1] } };
-      if (target.inputs.scale_method === undefined) target.inputs.scale_method = values[2];
+    if (source.type === "ResizeImageMaskNode") {
+      const named = source.widgets_values_named && typeof source.widgets_values_named === "object"
+        ? source.widgets_values_named
+        : {};
+      const resizeType = String(named.resize_type ?? values[0] ?? "");
+      target.inputs.resize_type = resizeType;
+      const dynamicFields = Object.keys(named).filter(name => name.startsWith("resize_type."));
+      for (const name of dynamicFields) target.inputs[name] = named[name];
+      if (!dynamicFields.length && values.length >= 2) {
+        const fieldByType = {
+          "scale dimensions": ["resize_type.width", "resize_type.height", "resize_type.crop"],
+          "scale by multiplier": ["resize_type.multiplier"],
+          "scale longer dimension": ["resize_type.longer_size"],
+          "scale shorter dimension": ["resize_type.shorter_size"],
+          "scale width": ["resize_type.width"],
+          "scale height": ["resize_type.height"],
+          "scale total pixels": ["resize_type.megapixels"],
+          "match size": ["resize_type.match", "resize_type.crop"],
+          "scale to multiple": ["resize_type.multiple"]
+        };
+        for (const [index, field] of (fieldByType[resizeType] ?? []).entries()) {
+          if (values[index + 1] !== undefined) target.inputs[field] = values[index + 1];
+        }
+      }
+      const scaleMethod = named.scale_method ?? values[2];
+      if (scaleMethod !== undefined) target.inputs.scale_method = scaleMethod;
       continue;
     }
     if (!fields) continue;
@@ -332,16 +369,46 @@ export function restoreComfyWidgetInputs(promptGraph, workflow) {
       if (target.inputs[field] === undefined) target.inputs[field] = values[index];
     }
   }
-  for (const node of Object.values(graph)) {
-    if (node?.class_type !== "ComfyMathExpression") continue;
-    const dynamicValues = { ...(node.inputs.values ?? {}) };
-    for (const [field, value] of Object.entries(node.inputs)) {
-      if (!field.startsWith("values.")) continue;
-      dynamicValues[field.slice("values.".length)] = value;
-      delete node.inputs[field];
+  return graph;
+}
+
+export function compileComfySetGetNodes(promptGraph, workflow) {
+  const graph = structuredClone(promptGraph ?? {});
+  const variables = new Map();
+  const getters = [];
+  const variableNodeIds = new Set();
+  for (const node of Array.isArray(workflow?.nodes) ? workflow.nodes : []) {
+    const type = String(node?.type ?? "");
+    if (type !== "SetNode" && type !== "GetNode") continue;
+    const id = String(node?.id ?? "");
+    const name = String(node?.widgets_values?.[0] ?? "").trim();
+    if (!id || !name || !graph[id]) throw new Error(`ComfyUI ${type} node is missing its id, name, or API graph entry`);
+    variableNodeIds.add(id);
+    if (type === "GetNode") {
+      getters.push({ id, name });
+      continue;
     }
-    if (Object.keys(dynamicValues).length) node.inputs.values = dynamicValues;
+    if (variables.has(name)) throw new Error(`ComfyUI variable ${name} has more than one SetNode`);
+    const sources = Object.values(graph[id].inputs ?? {}).filter(value => Array.isArray(value) && value.length >= 2);
+    if (sources.length !== 1) throw new Error(`ComfyUI variable ${name} must have exactly one linked SetNode input`);
+    variables.set(name, [String(sources[0][0]), Number(sources[0][1])]);
   }
+
+  const getterSources = new Map();
+  for (const getter of getters) {
+    const source = variables.get(getter.name);
+    if (!source) throw new Error(`ComfyUI GetNode ${getter.id} refers to variable ${getter.name} without a SetNode`);
+    getterSources.set(getter.id, source);
+  }
+  for (const [id, node] of Object.entries(graph)) {
+    if (variableNodeIds.has(id)) continue;
+    for (const [name, value] of Object.entries(node?.inputs ?? {})) {
+      if (!Array.isArray(value) || value.length < 2) continue;
+      const source = getterSources.get(String(value[0]));
+      if (source) node.inputs[name] = [...source];
+    }
+  }
+  for (const id of variableNodeIds) delete graph[id];
   return graph;
 }
 
@@ -407,7 +474,14 @@ export function collectComfyMedia(result, mediaKind = "images") {
       for (const entry of value) visit(entry);
       return;
     }
-    const entries = Array.isArray(value[mediaKind]) ? value[mediaKind] : [];
+    const entries = mediaKind === "videos"
+      ? [
+        ...(Array.isArray(value.videos) ? value.videos : []),
+        ...(Array.isArray(value.images) ? value.images.filter(entry =>
+          String(entry?.metadata?.kind ?? "").toLowerCase() === "video" || /\.(?:mp4|webm|mov|mkv)$/iu.test(String(entry?.filename ?? ""))
+        ) : [])
+      ]
+      : Array.isArray(value[mediaKind]) ? value[mediaKind] : [];
     for (const entry of entries) {
       const filename = String(entry?.filename ?? "").trim();
       if (!filename) continue;

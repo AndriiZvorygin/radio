@@ -15,7 +15,9 @@ import { resolveTextModel } from "../../../../program/runtime/gpu/text-model.mjs
 import { requestManagedOllamaChat, resolveGpuHousekeeperUrl, submitManagedGpuJob } from "../../../../program/runtime/gpu/managed-ollama.mjs";
 import { HOUSE_ROOT, PYASH_ROOT } from "../program/library/roots.mjs";
 import {
+  buildComfyInputUploadSpec,
   buildCharacterEditPrompt,
+  compileComfySetGetNodes,
   buildDenseMotionPromptInstruction,
   buildDenseScenePromptInstruction,
   buildLtxScenePrompt,
@@ -176,16 +178,15 @@ function uploadPath(payload) {
 }
 
 async function uploadComfyInput(host, filename, { kind = "image", subfolder = "radio-video" } = {}) {
-  const endpoint = kind === "audio" ? "/upload/audio" : "/upload/image";
-  const field = kind === "audio" ? "audio" : "image";
+  const uploadSpec = buildComfyInputUploadSpec(kind, subfolder);
   const bytes = await fs.readFile(filename);
-  const blob = new Blob([bytes], { type: kind === "audio" ? "audio/mpeg" : "image/png" });
+  const blob = new Blob([bytes], { type: uploadSpec.contentType });
   const form = new FormData();
-  form.append(field, blob, path.basename(filename));
+  form.append(uploadSpec.field, blob, path.basename(filename));
   form.append("type", "input");
-  form.append("subfolder", subfolder);
+  form.append("subfolder", uploadSpec.subfolder);
   form.append("overwrite", "true");
-  const response = await fetch(`${host}${endpoint}`, { method: "POST", body: form });
+  const response = await fetch(`${host}${uploadSpec.endpoint}`, { method: "POST", body: form });
   if (!response.ok) {
     const body = await response.text().catch(() => "");
     throw new Error(`ComfyUI input upload failed (${response.status}): ${body.slice(0, 500)}`);
@@ -678,7 +679,10 @@ async function runFullRender({ songId, profile, workflowPrompt, scenePrompts, as
 
   const workflowPath = configuredPath(profile.video.workflowFile, process.env.PYA_RADIO_VIDEO_LTX_WORKFLOW || "");
   const workflow = await readJson(workflowPath);
-  const basePromptGraph = restoreComfyWidgetInputs(normalizePromptObject(workflow), workflow);
+  const basePromptGraph = compileComfySetGetNodes(
+    restoreComfyWidgetInputs(normalizePromptObject(workflow), workflow),
+    workflow
+  );
   const modelRoot = configuredPath(profile.comfyModelRoot, process.env.PYA_RADIO_VIDEO_MODEL_ROOT || "");
   await ensureModelFiles(modelRoot, collectRequiredLtxModels(basePromptGraph));
   await ensureComfyNodes(host, ["LTXVAudioVAEEncode", "LTXVImgToVideoInplace", "SaveVideo"]);

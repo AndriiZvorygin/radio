@@ -8,7 +8,9 @@ import { fileURLToPath } from "node:url";
 import { parse } from "../../../../program/understand/index.mjs";
 
 import {
+  buildComfyInputUploadSpec,
   buildCharacterEditPrompt,
+  compileComfySetGetNodes,
   buildDenseMotionPromptInstruction,
   buildDenseScenePromptInstruction,
   buildLtxScenePrompt,
@@ -237,7 +239,16 @@ test("LTX widget-only values are restored into the API graph", () => {
       { id: 2, type: "ResolutionSelector", widgets_values: ["16:9 (Widescreen)", 1, 32] },
       { id: 3, type: "ComfyMathExpression", widgets_values: ["a * b + 1"] },
       { id: 4, type: "ManualSigmas", widgets_values: ["1, 0.5, 0"] },
-      { id: 5, type: "ResizeImageMaskNode", widgets_values: ["scale longer dimension", 1536, "lanczos"] }
+      {
+        id: 5,
+        type: "ResizeImageMaskNode",
+        widgets_values: ["scale longer dimension", 1536, "lanczos"],
+        widgets_values_named: {
+          resize_type: "scale longer dimension",
+          "resize_type.longer_size": 1536,
+          scale_method: "lanczos"
+        }
+      }
     ]
   };
   const graph = restoreComfyWidgetInputs({
@@ -250,11 +261,12 @@ test("LTX widget-only values are restored into the API graph", () => {
   assert.equal(graph["1"].inputs.unet_name, "ltx.safetensors");
   assert.deepEqual(graph["2"].inputs, { aspect_ratio: "16:9 (Widescreen)", megapixels: 1, multiple: 32 });
   assert.equal(graph["3"].inputs.expression, "a * b + 1");
-  assert.deepEqual(graph["3"].inputs.values, { a: ["2", 0] });
+  assert.deepEqual(graph["3"].inputs["values.a"], ["2", 0]);
   assert.deepEqual(graph["4"].inputs, { sigmas: "1, 0.5, 0" });
-  assert.deepEqual(graph["5"].inputs.resize_type, { "scale longer dimension": { longer_size: 1536 } });
+  assert.equal(graph["5"].inputs.resize_type, "scale longer dimension");
+  assert.equal(graph["5"].inputs["resize_type.longer_size"], 1536);
   assert.equal(graph["5"].inputs.scale_method, "lanczos");
-  assert.deepEqual(graph["3"].inputs.values.a, ["2", 0], "linked values remain connected");
+  assert.deepEqual(graph["3"].inputs["values.a"], ["2", 0], "linked values remain connected");
 });
 
 test("LTX scene graph takes the aligned audio interval and first frame", () => {
@@ -308,9 +320,65 @@ test("Comfy media collection finds nested outputs once", () => {
   ]);
 });
 
+test("Comfy SaveVideo outputs stored under images are recognized as videos", () => {
+  const result = {
+    outputs: {
+      "453": {
+        images: [{
+          filename: "clip-intro_00001_.mp4",
+          subfolder: "run",
+          type: "output",
+          metadata: { kind: "video" }
+        }]
+      }
+    }
+  };
+  assert.deepEqual(collectComfyMedia(result, "videos"), [
+    { filename: "clip-intro_00001_.mp4", subfolder: "run", type: "output" }
+  ]);
+});
+
 test("home-relative configuration paths are expanded", () => {
   assert.equal(expandHomePath("~/Downloads/yiniana.png", "/home/example"), "/home/example/Downloads/yiniana.png");
   assert.equal(expandHomePath("/tmp/yiniana.png", "/home/example"), "/tmp/yiniana.png");
+});
+
+test("ComfyUI audio uploads use the supported image-input endpoint and field", () => {
+  assert.deepEqual(buildComfyInputUploadSpec("audio", "slopcannon/run-1"), {
+    endpoint: "/upload/image",
+    field: "image",
+    contentType: "audio/mpeg",
+    subfolder: ""
+  });
+  assert.deepEqual(buildComfyInputUploadSpec("image", "/slopcannon/run-1/"), {
+    endpoint: "/upload/image",
+    field: "image",
+    contentType: "image/png",
+    subfolder: "slopcannon/run-1"
+  });
+  assert.throws(() => buildComfyInputUploadSpec("video"), /unsupported ComfyUI input upload kind/u);
+});
+
+test("ComfyUI SetNode and GetNode variables compile into direct API links", () => {
+  const workflow = {
+    nodes: [
+      { id: 10, type: "SetNode", widgets_values: ["audio"] },
+      { id: 11, type: "GetNode", widgets_values: ["audio"] },
+      { id: 12, type: "GetNode", widgets_values: ["audio"] }
+    ]
+  };
+  const graph = {
+    "10": { class_type: "SetNode", inputs: { AUDIO: ["1", 0] } },
+    "11": { class_type: "GetNode", inputs: {} },
+    "12": { class_type: "GetNode", inputs: {} },
+    "20": { class_type: "Consumer", inputs: { audio: ["11", 0], secondary: ["12", 0] } }
+  };
+  assert.deepEqual(compileComfySetGetNodes(graph, workflow), {
+    "20": { class_type: "Consumer", inputs: { audio: ["1", 0], secondary: ["1", 0] } }
+  });
+  assert.throws(() => compileComfySetGetNodes({ "2": { class_type: "GetNode", inputs: {} } }, {
+    nodes: [{ id: 2, type: "GetNode", widgets_values: ["missing"] }]
+  }), /without a SetNode/u);
 });
 
 test("Yiniana's Qwen profile uses the standard 40-step base-model operating point", async () => {
