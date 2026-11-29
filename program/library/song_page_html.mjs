@@ -177,7 +177,7 @@ ${canonical ? `<meta property="og:url" content="${escapeHtml(canonical)}">` : ""
   ${song.sentence || song.concept
     ? `<p class="lesson">${escapeHtml(song.sentence || song.concept)}</p>`
     : ""}
-  ${song.listenUrl ? `<audio controls preload="metadata" src="${escapeHtml(song.listenUrl)}"></audio>` : ""}
+  ${song.listenUrl ? `<audio controls loop preload="metadata" src="${escapeHtml(song.listenUrl)}"></audio>` : ""}
   <div class="actions">
     ${song.downloadUrl ? `<a href="${escapeHtml(song.downloadUrl)}">Download the song</a>` : ""}
     <a href="/">Listen to the station</a>

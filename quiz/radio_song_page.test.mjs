@@ -124,6 +124,16 @@ test("the words are on the page, as the song writes them", () => {
   assert.doesNotMatch(html, /0:12/u, "a plain dump carries no timecodes");
 });
 
+test("the song player loops when a listen URL is available", () => {
+  const html = renderSongPage({
+    song: { title: "T", lyrics: "a line", listenUrl: "/listen/song.mp3", slug: "t" }
+  });
+  assert.match(html, /<audio controls loop preload="metadata" src="\/listen\/song\.mp3"><\/audio>/u);
+
+  const pageWithoutAudio = renderSongPage({ song: { title: "T", lyrics: "a line", slug: "t" } });
+  assert.doesNotMatch(pageWithoutAudio, /<audio\b/u, "a page without a listen URL has no player");
+});
+
 test("a line list writes out as a sheet", () => {
   assert.equal(
     linesToLyrics(LINES),
