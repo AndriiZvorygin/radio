@@ -20,10 +20,10 @@ the one measured trap that silently ruins renders.
 | `command/` | the commands: the station, the producer, the transcribe pass, the song import, the tagger, the lyrics chain |
 | `module/` | the pyash ceremonies the commands drive (`radio_*.pya`, `hymn_manuscript.pya`) |
 | `examples/` | the pyash programs those ceremonies are run as |
-| `quiz/` | the tests: 377 of them, about 15 seconds |
+| `quiz/` | the house's automated checks |
 | `radio/` | the curated config: the lanes, the rotation, the channels and the import manifest |
 | `video/` | Yiniana's identity and wardrobe profile, ComfyUI pipeline settings, and run notes |
-| `documentation/` | the flows (`flows.md` — start here), the station and the chain (`zvorygin-radio.md`), the lyric refinery (`hymn-manuscript-refinery.md`) |
+| `documentation/` | the flows (`flows.md` — start here), the station (`zvorygin-radio.md`), the lyric refinery, and the [music-video story workflow](./documentation/radio-video-story.md) |
 
 The songs are not here. The catalogue and the lyrics are runtime data outside
 the repository, named by `PYA_RADIO_CATALOGUE` — see `AGENTS.md` §2, which
@@ -44,7 +44,8 @@ node world/house/radio/command/yiniana_producer.mjs
 PYA_RADIO_CATALOGUE=/home/htaf/pyac/pyash/radio/audio \
   node world/house/radio/command/yiniana_transcribe_catalogue.mjs
 
-# the music video: review three identity stills, then render the song
+# refine the story, review three identity proof frames, then render
+node world/house/radio/command/yiniana_video.mjs christian-delusion story
 node command/run_pya_program.mjs world/house/radio/examples/yiniana-radio-video-proof.pya
 node command/run_pya_program.mjs world/house/radio/examples/yiniana-radio-video.pya
 ```

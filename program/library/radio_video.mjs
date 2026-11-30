@@ -76,28 +76,33 @@ export function chooseProofCuts(cuts = [], positions = [0, 0.36, 0.72]) {
   return [...selected].sort((a, b) => a - b).map(index => cuts[index]);
 }
 
-export function buildCharacterEditPrompt({ lyric = "", sceneDescription = "", identityLocks = [], wardrobe = "", imageStyle = "", hasIdentityReference = false } = {}) {
+export function buildCharacterEditPrompt({ lyric = "", sceneDescription = "", identityLocks = [], wardrobe = "", imageStyle = "", hasIdentityReference = false, imageReferenceMode = "identity-second" } = {}) {
+  const identityImageLabel = imageReferenceMode === "character-first" ? "Image 1" : "Image 2";
   const lockText = (Array.isArray(identityLocks) ? identityLocks : [])
     .map(value => String(value ?? "").trim())
     .filter(Boolean)
     .join("; ")
-    .replace(/\bfrom the source image\b/giu, hasIdentityReference ? "from Image 2" : "from the input image")
-    .replace(/\bsource image\b/giu, hasIdentityReference ? "Image 2" : "input image");
+    .replace(/\bfrom the source image\b/giu, hasIdentityReference ? `from ${identityImageLabel}` : "from the input image")
+    .replace(/\bsource image\b/giu, hasIdentityReference ? identityImageLabel : "input image");
   const lyricText = String(lyric ?? "").replace(/\s+/g, " ").trim();
   const sceneText = String(sceneDescription ?? "").replace(/\s+/g, " ").trim();
   if (!lyricText && !sceneText) throw new Error("character edit prompt requires a lyric or scene description");
   const wardrobeText = String(wardrobe ?? "").replace(/\s+/g, " ").trim();
   return [
-    hasIdentityReference
-      ? "Create a 16:9 landscape music-video still. Image 1 is the authoritative base photograph; preserve the woman's head, face, hair, accessories, head angle, crop, and position exactly as shown. Image 2 is a high-resolution identity check for this same woman; use it to reinforce her exact likeness, never its background or portrait crop. Replace the plain background with the requested environment and change only her visible clothing and small shoulder or arm gestures. Do not widen, zoom out, or reconstruct her face. Depict her once."
-      : "Edit the input image into a 16:9 landscape music-video still.",
+    hasIdentityReference && imageReferenceMode === "character-first"
+      ? "Create a new 16:9 frame for a hand-drawn animated story. Image 1 is Yiniana's character identity source and controls her face, hairstyle, green streak, blue eye-shaped clip, headset, and skin tone. Image 2 is only a loose scene-composition reference; follow the written setting and action, and do not copy or duplicate its person. Stylize her as a simple illustrated character. Depict Yiniana once."
+      : hasIdentityReference
+        ? "Create a 16:9 landscape frame from a hand-drawn animated story. Image 1 controls the character placement and pose; Image 2 is the identity-design reference. Stylize the woman as a simple illustrated character rather than a detailed portrait. Keep her recognizable silhouette, hairstyle, green streak, blue eye-shaped clip, headset, and skin tone consistent. Depict her once."
+      : "Edit the input image into a 16:9 landscape illustrated story frame.",
     lyricText ? `The current lyric moment is: ${lyricText}.` : "",
-    sceneText ? `Show this planned scene: ${sceneText}` : "",
-    hasIdentityReference
-      ? `Preserve the woman's exact face from Image 1, cross-checked against Image 2: keep her facial proportions, eyes, nose, lips, skin tone, age, and recognizable likeness unchanged. Keep her long black hair and neon green streak, the indigo eye-shaped hair clip, and the black headset microphone visible and unchanged. Preserve these identity details: ${lockText || "her visible identity and accessories from Image 1 and Image 2"}. Do not redraw, substitute, beautify, blur, turn, cover, obscure, remove, or redesign her face, hair, or accessories. Keep both hands below her chin.`
-      : "Use the input image as the single authoritative character identity. Preserve the exact same adult woman, face, facial proportions, eyes, skin tone, age, and recognizable likeness. Preserve these identity details: " + (lockText || "all visible features from the input image") + ".",
+    sceneText ? `Use this story moment and setting: ${sceneText}` : "",
+    hasIdentityReference && imageReferenceMode === "character-first"
+      ? `Keep the same simplified illustrated face design and identity cues from ${identityImageLabel}: ${lockText || "same face silhouette, long black hair, green streak, blue eye-shaped clip, and headset"}. Use Image 2 only for loose framing or colors; let the story prompt determine its setting and objects. Use clean facial shapes and consistent colors; do not redesign her. `
+      : hasIdentityReference
+        ? `Keep the same simplified illustrated face design and stable identity cues from both references: ${lockText || "same face silhouette, long black hair, green streak, blue eye-shaped clip, and headset"}. Use a small number of clean facial shapes and consistent colors; do not invent jewelry, markings, or a different character. `
+      : "Use the input image as the single character-design reference. Keep the same illustrated silhouette, palette, and signature details: " + (lockText || "all visible identity cues from the input image") + ".",
     wardrobeText ? `Dress her in this established outfit: ${wardrobeText}.` : "Keep her established outfit consistent with the input image.",
-    "Keep the Image 1 head-and-shoulders composition and face size; do not change the camera distance or angle. Keep her head and face at least one third of the frame height, with the eyes, green streak, hair clip, and headset microphone sharp, visible, and unobstructed. Keep her face in crisp focus with natural skin texture; reserve atmospheric softness for the background. Show the scene through the setting and her small upper-body action, not by shrinking or covering her face.",
+    "Use a readable medium or wide story frame with a clear action and uncluttered staging. Keep the green hair streak, eye-shaped clip, headset, and costume silhouette recognizable; simplify facial details instead of rendering photorealistic skin. Keep hands and props away from the face. Leave room for the environment and supporting character to show what is happening.",
     String(imageStyle ?? "").trim()
   ].filter(Boolean).join(" ");
 }
@@ -110,14 +115,14 @@ export function buildDenseScenePromptInstruction({ character = "Yiniana", identi
   const wardrobeText = String(wardrobe ?? "").replace(/\s+/g, " ").trim();
   const styleText = String(imageStyle ?? "").replace(/\s+/g, " ").trim();
   return [
-    `Write one photorealistic, visual-only scene prompt for a music-video cut featuring ${String(character || "Yiniana").trim()} as the same adult woman in every scene.`,
-    "Return exactly four concise sentences, 30 to 70 words total: first sentence gives her a concrete, dynamic action tied to current_cut; second describes her clothing; third gives a specific setting and visible details; fourth sets mood and lighting.",
-    "Use previous_cut, next_cut, full_script, and earlier prompts to shape an overall visual arc, but make a hard scene change when current_cut changes. Do not repeat a setting unless the lyrics call for it.",
+    `Write one visual-only keyframe prompt for a hand-drawn animated story starring ${String(character || "Yiniana").trim()} as the same illustrated character in every scene.`,
+    "Return exactly four concise sentences, 35 to 75 words total: first sentence advances the accepted story beat with a concrete action; second describes stable character design and clothing; third gives the story setting and recurring visual motif; fourth gives mood and lighting.",
+    "Use the accepted story arc, section job, current story beat, previous_cut, next_cut, full_script, and earlier prompts to make one continuous cause-and-effect story. Keep the same small cast, locations, and recurring props unless the story plan explicitly advances them.",
     `Keep these character details stable: ${identityText || "the exact identity in the reference image"}.`,
     wardrobeText ? `Keep this wardrobe consistent: ${wardrobeText}.` : "Keep the wardrobe consistent with the reference image.",
-    styleText ? `Visual style: ${styleText}.` : "Use grounded photorealistic imagery and natural materials.",
-    "Vary her actions across cuts with a shoulder turn, gaze shift, or hand gesture near chest level; keep every action legible in a close or waist-up frame. Do not choose full-body movement, hands near her face, or props that cover her eyes, hair accessories, or headset. Do not describe facial expressions or singing motion in the still prompt.",
-    "Use visual metaphors for abstract lyrics. Avoid static posing, fashion/editorial framing, visible text, titles, logos, and watermarks. Output only the four-sentence prompt."
+    styleText ? `Visual style: ${styleText}.` : "Use a simple 2D storybook cartoon with bold outlines, flat colors, and soft cel shading.",
+    "Keep faces simple and consistent; carry character identity through silhouette, hair streak, clip, headset, and costume. Vary readable story actions and camera distance. Show the same visual motif changing meaning across repeated choruses, and make the final chorus pay off the established story rather than start a new one.",
+    "Do not make her sing, lip-sync, address the camera, or pose as a performer. Avoid unrelated symbolic tableaux, fine hand choreography, close-up fingers, visible text, titles, logos, and watermarks. Output only the four-sentence prompt."
   ].join(" ");
 }
 
@@ -128,13 +133,14 @@ export function buildDenseMotionPromptInstruction({ character = "Yiniana", ident
     .join("; ");
   const wardrobeText = String(wardrobe ?? "").replace(/\s+/g, " ").trim();
   return [
-    `You are the motion choreographer for a short music-video clip starring ${String(character || "Yiniana").trim()}. Inspect the attached edited still itself before planning motion.`,
-    "Use the visible pose, framing, setting, light, and objects as the physical evidence for what can move. Let current_cut and scene_plan decide what she does; use previous_cut, next_cut, and full_script only to shape continuity and contrast.",
-    "Write one specific continuous action sequence in 35 to 70 words. Describe an observable change from the clip's opening through its middle to its ending, including how she physically interacts with something visible in the still. Add one motivated camera move that follows or reveals that action.",
-    "Do not give a menu of possible movements, generic advice, a static pose, scene changes, or newly invented props, people, wardrobe, or locations. Keep her identity and clothing stable; use these locks: " + (identityText || "the exact identity in the attached still") + ".",
+    `You are the animation director for one shot in a continuous illustrated story starring ${String(character || "Yiniana").trim()}. Inspect the attached edited still before planning motion.`,
+    "Use the accepted story beat to decide what changes and the still to decide how that action can physically happen. Carry the same people, objects, location, and visual motif forward from the story arc and adjacent cuts.",
+    "Write one specific continuous action sequence in 35 to 70 words. Show a readable change from opening through middle to ending, and make the result of the action visible. Add one motivated camera move that reveals or follows the story event.",
+    "Do not give a menu of possible movements, generic advice, a static pose, a scene change, or new props, people, wardrobe, or locations. Keep the lead's illustrated identity and clothing stable; use these locks: " + (identityText || "the exact character design in the attached still") + ".",
     wardrobeText ? `Preserve this wardrobe: ${wardrobeText}.` : "Preserve the wardrobe visible in the attached still.",
-    "Return only the motion direction. Do not describe facial features, facial expressions, mouth, lips, teeth, smiling, laughter, singing, dialogue, titles, or visible text; a separate fixed instruction handles singing.",
-    "Make the physical action and its progression specific to this lyric, this image, and this scene plan."
+    "Prefer clear body movement, gaze, walking, a simple open-hand gesture, clothing, and environmental motion. Avoid delicate finger actions, close-up hands, and performance gestures.",
+    "Return only the motion direction. Do not describe facial features, facial expressions, singing, lip-sync, dialogue, titles, or visible text.",
+    "Make the action and its consequence specific to the lyric, the accepted story beat, and the visible image."
   ].join(" ");
 }
 
@@ -151,7 +157,7 @@ export function validateMotionPrompt(value) {
   return prompt;
 }
 
-export function buildLtxScenePrompt({ cut = {}, sceneDescription = "", motionDescription = "", identityLocks = [], wardrobe = "", includeSingingCue = true } = {}) {
+export function buildLtxScenePrompt({ cut = {}, sceneDescription = "", motionDescription = "", identityLocks = [], wardrobe = "", includeSingingCue = false } = {}) {
   const identityText = (Array.isArray(identityLocks) ? identityLocks : [])
     .map(value => String(value ?? "").trim())
     .filter(Boolean)
@@ -174,10 +180,10 @@ export function buildLtxScenePrompt({ cut = {}, sceneDescription = "", motionDes
     motionText
       ? `Animate this image-specific action sequence: ${motionText}`
       : (sceneText ? `Continue the planned scene: ${sceneText}` : "Continue the visual moment shown in the supplied first frame."),
-    ...(includeSingingCue ? ["The woman opens her mouth and sings in sync with the supplied song audio."] : []),
+    ...(includeSingingCue ? ["The woman opens her mouth and sings in sync with the supplied song audio."] : ["The song is a soundtrack to this story; she acts naturally in the scene and does not perform for the camera."]),
     identityText ? `Preserve her face, facial proportions, age, skin tone, hairstyle and accessories: ${identityText}.` : "Preserve her face, appearance, and identity from the supplied first frame.",
     wardrobeText ? `Keep her established wardrobe stable: ${wardrobeText}.` : "Keep her established wardrobe stable.",
-    "Keep this as one continuous shot with coherent body motion and hands. Do not add dialogue, titles, or lyrics as visible text."
+    "Keep this as one continuous shot with coherent illustrated body motion and simple natural hand gestures. Do not add dialogue, titles, or lyrics as visible text."
   ].join(" ");
 }
 
@@ -308,6 +314,60 @@ export function buildQwenImageEditPromptGraph(workflowPrompt, {
   return graph;
 }
 
+export function buildFlux2KleinImageEditPromptGraph(workflowPrompt, {
+  characterImageName,
+  sceneReferenceImageName,
+  prompt,
+  filenamePrefix,
+  seed = 1,
+  steps = 4,
+  cfg = 1,
+  sampler = "euler",
+  modelFile = "flux-2-klein-4b-fp8.safetensors",
+  clipFile = "qwen_3_4b.safetensors",
+  vaeFile = "flux2-vae.safetensors"
+} = {}) {
+  if (!String(characterImageName ?? "").trim()) throw new Error("Flux 2 Klein image edit requires an uploaded character identity image");
+  if (!String(sceneReferenceImageName ?? "").trim()) throw new Error("Flux 2 Klein image edit requires an uploaded scene reference image");
+  if (!String(prompt ?? "").trim()) throw new Error("Flux 2 Klein image edit requires an edit prompt");
+  if (!String(filenamePrefix ?? "").trim()) throw new Error("Flux 2 Klein image edit requires an output prefix");
+  for (const [name, value] of Object.entries({ steps, cfg })) {
+    if (!Number.isFinite(Number(value)) || Number(value) <= 0) throw new Error(`Flux 2 Klein image edit ${name} must be positive`);
+  }
+
+  const graph = structuredClone(workflowPrompt ?? {});
+  if (!Object.keys(graph).length) throw new Error("Flux 2 Klein image edit workflow prompt graph is empty");
+  const byType = classType => Object.entries(graph).find(([, node]) => node?.class_type === classType)?.[0] ?? "";
+  const modelId = byType("UNETLoader");
+  const clipId = byType("CLIPLoader");
+  const vaeId = byType("VAELoader");
+  const textNode = Object.values(graph).find(node =>
+    node?.class_type === "CLIPTextEncode" && Object.prototype.hasOwnProperty.call(node.inputs ?? {}, "text")
+  );
+  const noiseId = byType("RandomNoise");
+  const schedulerId = byType("Flux2Scheduler");
+  const guiderId = byType("CFGGuider");
+  const samplerId = byType("KSamplerSelect");
+  const images = Object.entries(graph).filter(([, node]) => node?.class_type === "LoadImage");
+  const savers = Object.entries(graph).filter(([, node]) => ["SaveImage", "SaveImageAdvanced"].includes(node?.class_type));
+  if (!modelId || !clipId || !vaeId || !textNode || !noiseId || !schedulerId || !guiderId || !samplerId || images.length < 2 || !savers.length) {
+    throw new Error("Flux 2 Klein image edit workflow is missing its image references, prompt, loader, sampler, or saver nodes");
+  }
+
+  graph[modelId].inputs.unet_name = String(modelFile);
+  graph[clipId].inputs.clip_name = String(clipFile);
+  graph[vaeId].inputs.vae_name = String(vaeFile);
+  textNode.inputs.text = String(prompt);
+  graph[noiseId].inputs.noise_seed = Math.max(0, Math.floor(Number(seed)));
+  graph[schedulerId].inputs.steps = Math.floor(Number(steps));
+  graph[guiderId].inputs.cfg = Number(cfg);
+  graph[samplerId].inputs.sampler_name = String(sampler);
+  graph[images[0][0]].inputs.image = String(characterImageName);
+  graph[images[1][0]].inputs.image = String(sceneReferenceImageName);
+  for (const [, saver] of savers) saver.inputs.filename_prefix = String(filenamePrefix);
+  return graph;
+}
+
 const COMFY_WIDGET_FIELDS = {
   UNETLoader: ["unet_name", "weight_dtype"],
   VAELoader: ["vae_name"],
@@ -415,6 +475,7 @@ export function compileComfySetGetNodes(promptGraph, workflow) {
 export function buildLtxScenePromptGraph(workflowPrompt, {
   nodeIds = {},
   audioName,
+  latentAudioName = "",
   imageName,
   startTimeSeconds,
   durationSeconds,
@@ -425,6 +486,7 @@ export function buildLtxScenePromptGraph(workflowPrompt, {
   const graph = structuredClone(workflowPrompt ?? {});
   const resolve = (key, fallback) => String(nodeIds[key] ?? fallback);
   const audioId = resolve("audio", "460");
+  const audioEncodeId = resolve("audioVaeEncode", "465");
   const imageId = resolve("image", "452");
   const positiveId = resolve("positivePrompt", "411");
   const negativeId = resolve("negativePrompt", "419");
@@ -439,6 +501,15 @@ export function buildLtxScenePromptGraph(workflowPrompt, {
   if (!String(positivePrompt ?? "").trim() || !String(filenamePrefix ?? "").trim()) throw new Error("LTX scene requires a prompt and output prefix");
 
   graph[audioId].inputs = { audio: String(audioName), start_time: start, duration };
+  if (String(latentAudioName ?? "").trim()) {
+    const audioEncoder = graphNode(graph, audioEncodeId, "LTXVAudioVAEEncode");
+    const silentAudioId = nextGraphId(graph);
+    graph[silentAudioId] = {
+      class_type: "VHS_LoadAudioUpload",
+      inputs: { audio: String(latentAudioName), start_time: 0, duration }
+    };
+    audioEncoder.inputs.audio = [silentAudioId, 0];
+  }
   graph[imageId].inputs.image = String(imageName);
   graph[imageId].inputs.upload = "image";
   graph[positiveId].inputs.text = String(positivePrompt);

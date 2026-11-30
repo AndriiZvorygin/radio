@@ -10,6 +10,7 @@ import { parse } from "../../../../program/understand/index.mjs";
 import {
   buildComfyInputUploadSpec,
   buildCharacterEditPrompt,
+  buildFlux2KleinImageEditPromptGraph,
   compileComfySetGetNodes,
   buildDenseMotionPromptInstruction,
   buildDenseScenePromptInstruction,
@@ -25,6 +26,16 @@ import {
   resolveVideoNegativePrompt,
   validateMotionPrompt
 } from "../program/library/radio_video.mjs";
+import {
+  assignStorySectionsToCuts,
+  buildNarrativeStoryPrompts,
+  buildNarrativeStorySchema,
+  parseNarrativeStoryReply,
+  parseLyricSections,
+  selectAcceptedStoryRefineryCandidate,
+  selectLatestStoryRefineryHistory,
+  validateNarrativeStoryPlan
+} from "../program/library/radio_video_story.mjs";
 
 const HOUSE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const WARDROBE = "structured pearlescent white gown with a high architectural collar, long fitted sheer nano-mesh sleeves, and a sheer structured nano-mesh cape";
@@ -67,6 +78,168 @@ test("the lyric timeline preserves aligned starts and ends at the song duration"
   ]);
 });
 
+test("story sections retain repeated chorus occurrences and map timed cuts", () => {
+  const sections = parseLyricSections([
+    "[Verse]",
+    "A wall stands cold.",
+    "[Chorus]",
+    "Hands open, barrier fades.",
+    "[Chorus]",
+    "Hands open, barrier fades.",
+    "[Outro]",
+    "Stone turns soft as hands open wide,",
+    "Love lets the neighbors through."
+  ].join("\n"));
+  assert.deepEqual(sections.map(section => [section.id, section.displayName]), [
+    ["verse-1", "Verse"],
+    ["chorus-1", "Chorus"],
+    ["chorus-2", "Chorus 2"],
+    ["outro-1", "Outro"]
+  ]);
+  const cuts = assignStorySectionsToCuts([
+    { index: 1, text: "A wall stands cold." },
+    { index: 2, text: "Hands open, barrier fades." },
+    { index: 3, text: "Hands open, barrier fades." },
+    { index: 4, text: "Stone turns soft as hands open wide, Love lets the neighbors through." }
+  ], sections);
+  assert.deepEqual(cuts.map(cut => cut.sectionId), ["verse-1", "chorus-1", "chorus-2", "outro-1"]);
+});
+
+test("story plan gates require a clear lesson, mapped beats, and final-chorus escalation", () => {
+  const sections = parseLyricSections([
+    "[Verse]", "A wall stands cold.",
+    "[Chorus]", "Hands open, barrier fades.",
+    "[Chorus]", "Hands open, barrier fades."
+  ].join("\n"));
+  const cuts = assignStorySectionsToCuts([
+    { index: 1, text: "A wall stands cold." },
+    { index: 2, text: "Hands open, barrier fades." },
+    { index: 3, text: "Hands open, barrier fades." }
+  ], sections);
+  const plan = {
+    lesson: "Listening and helping can make frightened neighbors feel safe enough to trust again.",
+    logline: "Yiniana helps one guarded neighbor reopen a divided courtyard, and the neighbors rebuild it together.",
+    cast: [
+      { role: "Yiniana", design: "adult woman with black hair, one green streak, blue clip, and headset" },
+      { role: "neighbor", design: "small child in a yellow coat carrying a blue paper lantern" }
+    ],
+    motifs: ["the stone courtyard wall", "the blue lantern", "the shared path"],
+    sections: [
+      { sectionId: "verse-1", dramaticJob: "introduce isolation", entryState: "neighbors separated", turn: "Yiniana offers help", exitState: "one neighbor pauses", visualPayoff: "Yiniana moves one stone, revealing a narrow glint of lantern light" },
+      { sectionId: "chorus-1", dramaticJob: "show the first response", entryState: "one opening", turn: "the neighbor accepts help", exitState: "they cross together", visualPayoff: "two people share the opening" },
+      { sectionId: "chorus-2", dramaticJob: "resolve the whole community", entryState: "a new neighbor waits nearby", turn: "the frightened neighbor welcomes the newcomer and offers help repairing a lantern", exitState: "the newcomer joins them at the shared table", visualPayoff: "the whole group walks the new path together" }
+    ],
+    finalChorusPayoff: "The frightened neighbor now welcomes others through the gate and leads them into the open courtyard.",
+    beats: cuts.map((cut, index) => ({
+      cutIndex: cut.index,
+      sectionId: cut.sectionId,
+      action: cut.sectionId === "chorus-2"
+        ? "The neighbor welcomes the newcomer and offers water at the courtyard gate."
+        : `Yiniana ${index === 0 ? "approaches the divided courtyard and notices the same hidden neighbor" : "continues the shared repair with the same neighbor as the opening widens"}.`,
+      meaning: "The visible choice shows compassion replacing fear without judging the neighbor.",
+      consequence: "The neighbor responds with trust and the same community space becomes more open."
+    }))
+  };
+  assert.deepEqual(validateNarrativeStoryPlan(plan, cuts), []);
+  assert.equal(selectAcceptedStoryRefineryCandidate({
+    attempts: [{ verdict: "PASS", errors: [], candidate: structuredClone(plan) }]
+  }, cuts)?.lesson, plan.lesson);
+  const invalidHistory = { attempts: [{ verdict: "PASS", errors: [], candidate: structuredClone(plan) }] };
+  invalidHistory.attempts[0].candidate.sections.at(-1).turn = "Everyone sits peacefully together.";
+  assert.equal(selectAcceptedStoryRefineryCandidate(invalidHistory, cuts), null);
+  plan.beats[2].action = "The whole group shares a quiet moment by the courtyard gate.";
+  assert.ok(validateNarrativeStoryPlan(plan, cuts).some(error => /final chorus beat must show/u.test(error)));
+  plan.beats[2].action = "The neighbor welcomes the newcomer and offers water at the courtyard gate.";
+  plan.sections[2].turn = "The neighbor leads a new mother inside and offers water.";
+  assert.deepEqual(validateNarrativeStoryPlan(plan, cuts), []);
+  plan.sections[2].turn = "the frightened neighbor welcomes the newcomer and offers help repairing a lantern";
+  plan.beats[0].action = "Yiniana explains why the neighbor should trust her now.";
+  assert.ok(validateNarrativeStoryPlan(plan, cuts).some(error => /stay nonverbal/u.test(error)));
+  plan.beats[0].action = "Yiniana approaches the divided courtyard and notices the same hidden neighbor.";
+  plan.sections[2].turn = "The neighbor feels more confident in the open courtyard";
+  assert.ok(validateNarrativeStoryPlan(plan, cuts).some(error => /concrete compassionate action/u.test(error)));
+  plan.sections[2].turn = "the frightened neighbor welcomes the newcomer and offers help repairing a lantern";
+  plan.sections[1].visualPayoff = "The stone wall shrinks into golden light";
+  assert.ok(validateNarrativeStoryPlan(plan, cuts, { forbiddenVisuals: ["stone wall", "wall shrinks"] }).some(error => /literalizes a forbidden image/u.test(error)));
+  plan.sections[1].visualPayoff = "Two people share the opening";
+  plan.cast[0].design = "12-year-old girl with black hair and a green streak";
+  assert.ok(validateNarrativeStoryPlan(plan, cuts).some(error => /adult woman/u.test(error)));
+  plan.cast[0].design = "adult woman with black hair, one green streak, blue clip, and headset";
+  plan.sections[2].visualPayoff = plan.sections[1].visualPayoff;
+  assert.ok(validateNarrativeStoryPlan(plan, cuts).some(error => /final chorus visualPayoff/u.test(error)));
+});
+
+test("story refinery prompts require child-clear teaching and a non-performing protagonist", () => {
+  const prompts = buildNarrativeStoryPrompts({
+    character: "Yiniana",
+    style: "simple hand-drawn cartoon",
+    sectionIds: ["verse-1", "chorus-1", "chorus-2"],
+    identityLocks: ["green hair streak", "blue eye-shaped clip"],
+    cutIndexes: [1, 2, 3],
+    interpretation: "Stone walls and angels are metaphors, not props.",
+    forbiddenVisuals: ["stone wall", "glowing angel"]
+  });
+  assert.match(prompts.draft, /same adult woman/u);
+  assert.match(prompts.draft, /final chorus shows that person initiating compassion/u);
+  assert.match(prompts.draft, /exactly 3 timed cuts/u);
+  assert.match(prompts.draft, /exactly 3 unique song sections/u);
+  assert.match(prompts.draft, /Stone walls and angels are metaphors/u);
+  assert.match(prompts.draft, /The profile forbids these literal visuals/u);
+  assert.match(prompts.draft, /glowing angel/u);
+  assert.match(prompts.draft, /Treat lyric imagery as figurative language/u);
+  assert.match(prompts.draft, /Do not make one beat per lyric line/u);
+  assert.match(prompts.draft, /the first chorus earns only a small change in trust/u);
+  assert.match(prompts.draft, /never performs or lip-syncs/u);
+  assert.match(prompts.draft, /state their hair color\/style and one specific clothing item/u);
+  assert.match(prompts.draft, /welcoming a new mother/u);
+  assert.match(prompts.draft, /Finale contract for chorus-2/u);
+  assert.match(prompts.verify, /supporting person must independently show compassion/u);
+  assert.match(prompts.verify, /specify both hair and a clothing item/u);
+  assert.match(prompts.verify, /act that happened only in the bridge/u);
+  assert.match(prompts.verify, /child should be able to explain/u);
+  assert.match(prompts.verify, /bridge causes a decisive turn/u);
+});
+
+test("story refinery JSON schema fixes the section and timed-cut counts", () => {
+  const sections = parseLyricSections([
+    "[Verse]", "A wall stands cold.",
+    "[Chorus]", "Hands open, barrier fades.",
+    "[Chorus]", "Hands open, barrier fades."
+  ].join("\n"));
+  const cuts = assignStorySectionsToCuts([
+    { index: 1, text: "A wall stands cold." },
+    { index: 2, text: "Hands open, barrier fades." },
+    { index: 3, text: "Hands open, barrier fades." }
+  ], sections);
+  const schema = buildNarrativeStorySchema(cuts);
+  assert.equal(schema.properties.sections.minItems, 3);
+  assert.equal(schema.properties.sections.maxItems, 3);
+  assert.deepEqual(schema.properties.sections.items.properties.sectionId.enum, ["verse-1", "chorus-1", "chorus-2"]);
+  assert.equal(schema.properties.beats.minItems, 3);
+  assert.equal(schema.properties.beats.maxItems, 3);
+  assert.deepEqual(schema.properties.beats.items.properties.cutIndex.enum, [1, 2, 3]);
+});
+
+test("story refinery resumes the newest attempts for the same lyric source", () => {
+  const first = { sourceSignature: "source-a", attempts: [{ attempt: 1 }] };
+  const newest = { sourceSignature: "source-a", attempts: [{ attempt: 1 }, { attempt: 2 }] };
+  const unrelated = { sourceSignature: "source-b", attempts: [{ attempt: 1 }, { attempt: 2 }, { attempt: 3 }] };
+  assert.equal(selectLatestStoryRefineryHistory([
+    { document: first, lastModifiedMs: 1 },
+    { document: unrelated, lastModifiedMs: 9 },
+    { document: newest, lastModifiedMs: 5 }
+  ], "source-a"), newest);
+  assert.equal(selectLatestStoryRefineryHistory([{ document: first, lastModifiedMs: 1 }], "missing"), null);
+});
+
+test("story refinery parses one complete JSON plan and ignores trailing model chatter", () => {
+  const source = 'preface {"story":{"quote":"a } stays inside a string"}} trailing note';
+  assert.deepEqual(parseNarrativeStoryReply(source), { story: { quote: "a } stays inside a string" } });
+  assert.deepEqual(parseNarrativeStoryReply('```json\n{"beats":[]}\n```'), { beats: [] });
+  assert.throws(() => parseNarrativeStoryReply('{"beats":['), /incomplete JSON object/u);
+  assert.throws(() => parseNarrativeStoryReply("no json here"), /did not return a JSON object/u);
+});
+
 test("the timeline refuses missing, unordered, and out-of-range lyrics", () => {
   assert.throws(() => buildVideoTimeline([], 10), /at least one/u);
   assert.throws(() => buildVideoTimeline([{ since: 2, until: 3, text: "late" }, { since: 1, until: 2, text: "early" }], 10), /ordered/u);
@@ -78,57 +251,74 @@ test("proof selection chooses representative lyric cuts without duplicates", () 
   assert.deepEqual(chooseProofCuts(cuts, [0, 0.5, 1, 1]), [{ index: 1 }, { index: 3 }, { index: 5 }]);
 });
 
-test("edit prompts anchor face, wardrobe, lyric, and the planned visual scene", () => {
+test("edit prompts anchor the illustrated character design, wardrobe, lyric, and story scene", () => {
   const prompt = buildCharacterEditPrompt({
     lyric: "Mercy turns the night to light",
     sceneDescription: "Yiniana opens a lantern beside a rain-dark garden gate. She wears the white iridescent gown. The path shines after rain. Warm light rises through the mist.",
     identityLocks: ["the exact face and facial proportions from the source image", "long black hair with the neon green streak"],
     wardrobe: WARDROBE,
-    imageStyle: "photorealistic",
+    imageStyle: "hand-drawn storybook cartoon",
     hasIdentityReference: true
   });
   assert.match(prompt, /Mercy turns the night/u);
   assert.match(prompt, /opens a lantern/u);
-  assert.match(prompt, /Image 1 is the authoritative base photograph/u);
-  assert.match(prompt, /Image 2 is a high-resolution identity check/u);
-  assert.match(prompt, /Replace the plain background with the requested environment/u);
-  assert.match(prompt, /Preserve the woman's exact face from Image 1, cross-checked against Image 2/u);
-  assert.match(prompt, /hair clip, and the black headset microphone visible and unchanged/u);
-  assert.match(prompt, /preserve the woman's head, face, hair, accessories, head angle, crop, and position exactly/u);
-  assert.match(prompt, /at least one third of the frame height/u);
-  assert.match(prompt, /Keep her face in crisp focus/u);
-  assert.match(prompt, /facial proportions from Image 2/u);
+  assert.match(prompt, /Image 1 controls the character placement and pose/u);
+  assert.match(prompt, /Image 2 is the identity-design reference/u);
+  assert.match(prompt, /simple illustrated character rather than a detailed portrait/u);
+  assert.match(prompt, /same simplified illustrated face design/u);
+  assert.match(prompt, /green streak, blue eye-shaped clip, headset/u);
+  assert.match(prompt, /clean facial shapes/u);
+  assert.match(prompt, /Keep hands and props away from the face/u);
   assert.match(prompt, /high architectural collar/u);
   assert.match(prompt, /sheer structured nano-mesh cape/u);
-  assert.match(prompt, /photorealistic/u);
+  assert.match(prompt, /hand-drawn storybook cartoon/u);
+  assert.doesNotMatch(prompt, /photorealistic music-video still/u);
   assert.throws(() => buildCharacterEditPrompt(), /lyric or scene/u);
 });
 
-test("dense scene prompts preserve the character and established wardrobe", () => {
+test("Klein edit prompt makes image one the identity source and image two a loose scene reference", () => {
+  const prompt = buildCharacterEditPrompt({
+    lyric: "The neighbor offers the child a warm scarf.",
+    sceneDescription: "Yiniana waits beside a quiet garden gate while the neighbor comforts a child.",
+    identityLocks: ["the exact face from the source image", "long black hair with the neon green streak"],
+    wardrobe: WARDROBE,
+    imageStyle: "hand-drawn 2D storybook cartoon",
+    hasIdentityReference: true,
+    imageReferenceMode: "character-first"
+  });
+  assert.match(prompt, /Image 1 is Yiniana's character identity source/u);
+  assert.match(prompt, /Image 2 is only a loose scene-composition reference/u);
+  assert.match(prompt, /identity cues from Image 1/u);
+  assert.match(prompt, /let the story prompt determine its setting and objects/u);
+  assert.match(prompt, /exact face from Image 1/u);
+});
+
+test("dense scene prompts build one continuous illustrated story with a final-chorus payoff", () => {
   const prompt = buildDenseScenePromptInstruction({
     character: "Yiniana",
     identityLocks: ["long black hair with a neon green streak", "the indigo eye-shaped hair clip"],
     wardrobe: WARDROBE,
-    imageStyle: "photorealistic natural skin texture"
+    imageStyle: "hand-drawn storybook cartoon"
   });
   assert.match(prompt, /exactly four concise sentences/u);
-  assert.match(prompt, /hard scene change/u);
+  assert.match(prompt, /accepted story arc/u);
   assert.match(prompt, /neon green streak/u);
   assert.match(prompt, /sheer structured nano-mesh cape/u);
-  assert.match(prompt, /hand gesture near chest level/u);
-  assert.match(prompt, /Do not choose full-body movement/u);
+  assert.match(prompt, /same visual motif changing meaning across repeated choruses/u);
+  assert.match(prompt, /final chorus pay off the established story/u);
+  assert.match(prompt, /Do not make her sing, lip-sync/u);
 });
 
-test("vision motion prompt asks the model to choreograph from the attached still and lyric context", () => {
+test("vision motion prompt choreographs an image-grounded story action", () => {
   const prompt = buildDenseMotionPromptInstruction({
     character: "Yiniana",
     identityLocks: ["the exact face", "long black hair with the neon green streak"],
     wardrobe: WARDROBE
   });
-  assert.match(prompt, /Inspect the attached edited still itself/u);
-  assert.match(prompt, /current_cut and scene_plan decide what she does/u);
-  assert.match(prompt, /opening through its middle to its ending/u);
-  assert.match(prompt, /something visible in the still/u);
+  assert.match(prompt, /Inspect the attached edited still/u);
+  assert.match(prompt, /accepted story beat/u);
+  assert.match(prompt, /opening through middle to ending/u);
+  assert.match(prompt, /make the result of the action visible/u);
   assert.match(prompt, /Do not give a menu/u);
   assert.match(prompt, /pearlescent white gown/u);
 });
@@ -140,7 +330,7 @@ test("vision motion prompt guard rejects weak or singing-conflicting directions"
   assert.throws(() => validateMotionPrompt(`${motion} She smiles toward the opening.`), /singing cue/u);
 });
 
-test("LTX singing prompt uses image-specific choreography and one clear singing instruction", () => {
+test("LTX story prompt uses image-specific choreography without lip-sync direction", () => {
   const motion = "She presses both palms against the cracked stone. The fracture widens as she leans forward, then she steps through the opening. The camera tracks beside her and settles on the light beyond.";
   const prompt = buildLtxScenePrompt({
     cut: { text: "Fear turns into light" },
@@ -149,9 +339,8 @@ test("LTX singing prompt uses image-specific choreography and one clear singing 
     identityLocks: ["long black hair with a neon green streak", "the indigo eye-shaped hair clip"],
     wardrobe: WARDROBE
   });
-  assert.match(prompt, /The woman opens her mouth and sings in sync with the supplied song audio\./u);
-  assert.equal((prompt.match(/mouth/gu) || []).length, 1);
-  assert.doesNotMatch(prompt, /lips|teeth|closed-mouth|mouth closed|smile/iu);
+  assert.match(prompt, /The song is a soundtrack to this story/u);
+  assert.doesNotMatch(prompt, /mouth|lips|teeth|singing|lip-sync/iu);
   assert.match(prompt, /Animate this image-specific action sequence/u);
   assert.match(prompt, /fracture widens as she leans forward/u);
   assert.match(prompt, /camera tracks beside her/u);
@@ -163,7 +352,13 @@ test("LTX singing prompt uses image-specific choreography and one clear singing 
     identityLocks: ["long black hair with a neon green streak"],
     includeSingingCue: false
   });
-  assert.doesNotMatch(instrumentalPrompt, /opens her mouth and sings/u);
+  assert.doesNotMatch(instrumentalPrompt, /mouth|sings/u);
+  const performancePrompt = buildLtxScenePrompt({
+    cut: { text: "Fear turns into light" },
+    motionDescription: motion,
+    includeSingingCue: true
+  });
+  assert.match(performancePrompt, /The woman opens her mouth and sings in sync/u);
 });
 
 test("Qwen graph wiring replaces the image, prompts, model files, and sampler settings", () => {
@@ -233,6 +428,43 @@ test("Qwen graph bypasses the Lightning LoRA for the standard high-quality sampl
   assert.equal(Object.values(graph).some(node => node.class_type === "LoraLoaderModelOnly"), false);
 });
 
+test("Flux 2 Klein edit graph replaces both identity references and uses the distilled sampler", () => {
+  const base = {
+    "1": { class_type: "LoadImage", inputs: { image: "old-scene.png", upload: "image" } },
+    "2": { class_type: "LoadImage", inputs: { image: "old-identity.png", upload: "image" } },
+    "3": { class_type: "UNETLoader", inputs: { unet_name: "old-model.safetensors", weight_dtype: "default" } },
+    "4": { class_type: "CLIPLoader", inputs: { clip_name: "old-clip.safetensors", type: "flux2", device: "default" } },
+    "5": { class_type: "VAELoader", inputs: { vae_name: "old-vae.safetensors" } },
+    "6": { class_type: "CLIPTextEncode", inputs: { text: "old prompt" } },
+    "7": { class_type: "RandomNoise", inputs: { noise_seed: 1 } },
+    "8": { class_type: "Flux2Scheduler", inputs: { steps: 20 } },
+    "9": { class_type: "CFGGuider", inputs: { cfg: 5 } },
+    "10": { class_type: "KSamplerSelect", inputs: { sampler_name: "heun" } },
+    "11": { class_type: "SaveImage", inputs: { filename_prefix: "old" } }
+  };
+  const graph = buildFlux2KleinImageEditPromptGraph(base, {
+    characterImageName: "proof/yiniana.png",
+    sceneReferenceImageName: "proof/scene.png",
+    prompt: "Preserve Yiniana's face and hair while illustrating the accepted story beat.",
+    filenamePrefix: "slopcannon/proof/scene-001",
+    seed: 73
+  });
+  assert.equal(graph["1"].inputs.image, "proof/yiniana.png");
+  assert.equal(graph["2"].inputs.image, "proof/scene.png");
+  assert.equal(graph["3"].inputs.unet_name, "flux-2-klein-4b-fp8.safetensors");
+  assert.equal(graph["4"].inputs.clip_name, "qwen_3_4b.safetensors");
+  assert.equal(graph["5"].inputs.vae_name, "flux2-vae.safetensors");
+  assert.match(graph["6"].inputs.text, /Preserve Yiniana/u);
+  assert.equal(graph["7"].inputs.noise_seed, 73);
+  assert.equal(graph["8"].inputs.steps, 4);
+  assert.equal(graph["9"].inputs.cfg, 1);
+  assert.equal(graph["10"].inputs.sampler_name, "euler");
+  assert.equal(graph["11"].inputs.filename_prefix, "slopcannon/proof/scene-001");
+  assert.throws(() => buildFlux2KleinImageEditPromptGraph(base, {
+    characterImageName: "yiniana.png", prompt: "Edit", filenamePrefix: "out"
+  }), /scene reference image/u);
+});
+
 test("LTX widget-only values are restored into the API graph", () => {
   const workflow = {
     nodes: [
@@ -275,11 +507,15 @@ test("LTX scene graph takes the aligned audio interval and first frame", () => {
     "411": { inputs: { text: "" } },
     "419": { inputs: { text: "" } },
     "452": { inputs: { image: "", upload: "" } },
+    "451": { inputs: { images: ["449", 0], audio: ["460", 0], fps: ["431", 0] } },
     "453": { inputs: { filename_prefix: "" } },
-    "460": { inputs: {} }
+    "460": { inputs: {} },
+    "465": { class_type: "LTXVAudioVAEEncode", inputs: { audio: ["460", 0], audio_vae: ["416", 0] } },
+    "474": { inputs: {} }
   };
   const graph = buildLtxScenePromptGraph(base, {
     audioName: "song.mp3",
+    latentAudioName: "silence.wav",
     imageName: "scene.png",
     startTimeSeconds: 12.5,
     durationSeconds: 6,
@@ -288,6 +524,12 @@ test("LTX scene graph takes the aligned audio interval and first frame", () => {
     filenamePrefix: "radio-video/clip-001"
   });
   assert.deepEqual(graph["460"].inputs, { audio: "song.mp3", start_time: 12.5, duration: 6 });
+  assert.deepEqual(graph["465"].inputs.audio, ["475", 0]);
+  assert.deepEqual(graph["475"], {
+    class_type: "VHS_LoadAudioUpload",
+    inputs: { audio: "silence.wav", start_time: 0, duration: 6 }
+  });
+  assert.deepEqual(graph["451"].inputs.audio, ["460", 0], "the song remains attached to the rendered clip");
   assert.equal(graph["452"].inputs.image, "scene.png");
   assert.equal(graph["411"].inputs.text, "Yiniana crosses the stone bridge.");
   assert.equal(graph["419"].inputs.text, "captions");
@@ -391,20 +633,36 @@ test("ComfyUI SetNode and GetNode variables compile into direct API links", () =
   }), /without a SetNode/u);
 });
 
-test("Yiniana's Qwen profile uses the standard 40-step base-model operating point", async () => {
+test("Yiniana's Klein profile matches the recent four-step identity-reference workflow", async () => {
   const profile = JSON.parse(await fs.readFile(path.join(HOUSE_ROOT, "video", "yiniana.json"), "utf8"));
-  assert.equal(profile.imageEdit.steps, 40);
-  assert.equal(profile.imageEdit.cfg, 4);
-  assert.equal(profile.imageEdit.loraStrength, 0);
-  assert.match(profile.imageEdit.loraFile, /Lightning-4steps/u);
-  assert.equal(profile.proofCutPositions.length, 1);
-  assert.match(profile.negativePrompt, /missing green streak/u);
+  assert.equal(profile.imageEdit.backend, "flux2-klein-4b");
+  assert.equal(profile.imageEdit.steps, 4);
+  assert.equal(profile.imageEdit.cfg, 1);
+  assert.equal(profile.imageEdit.timeoutSeconds, 600);
+  assert.match(profile.imageEdit.modelFile, /flux-2-klein-4b-fp8/u);
+  assert.equal(profile.imageEdit.clipFile, "qwen_3_4b.safetensors");
+  assert.match(profile.imageEdit.workflowFile, /image_flux2_klein_image_edit_4b_distilled/u);
+  assert.match(profile.identityImage, /Yiniana_green_shirt_1824x1024\.png/u);
+  assert.match(profile.sceneCanvasImage, /Yiniana_1360x752\.png/u);
+  assert.deepEqual(profile.proofCutPositions, [0, 0.72, 0.86]);
+  assert.equal(profile.presentationMode, "illustrated-story");
+  assert.equal(profile.video.lipSync, false);
+  assert.equal(profile.video.audioConditioning, "silent");
+  assert.equal(profile.video.segmentTimeoutSeconds, 900);
+  assert.equal(profile.promptVersion, 20);
+  assert.equal(profile.story.maxAttempts, 7);
+  assert.match(profile.negativePrompt, /missing neon green hair streak/u);
+  assert.match(profile.imageStyle, /hand-drawn 2D storybook cartoon/iu);
+  assert.match(profile.wardrobe, /white iridescent high-collar gown with sheer mesh sleeves/u);
+  assert.match(profile.story.interpretation, /metaphors, never physical props/iu);
+  assert.ok(profile.story.forbiddenVisuals.includes("stone wall"));
 });
 
-test("proof and render examples are Pyash refineries that call the shared video module", async () => {
+test("story, proof, and render examples are Pyash refineries that call the shared video module", async () => {
   const moduleText = await fs.readFile(path.join(HOUSE_ROOT, "module", "radio_video.pya"), "utf8");
   assert.match(moduleText, /radio\/command\/yiniana_video\.mjs/u);
   for (const [filename, operation] of [
+    ["yiniana-radio-video-story.pya", "story plan"],
     ["yiniana-radio-video-proof.pya", "preview"],
     ["yiniana-radio-video.pya", "create"]
   ]) {

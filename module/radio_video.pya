@@ -5,6 +5,13 @@ prah
 
 exists su name radio video preview be export ya
 
+su name radio video story plan be ceremony def
+  ob text "node world/house/radio/command/yiniana_video.mjs christian-delusion story" be command do
+  su name result ret
+prah
+
+exists su name radio video story plan be export ya
+
 su name radio video create be ceremony def
   ob text "node world/house/radio/command/yiniana_video.mjs christian-delusion render" be command do
   su name result ret
