@@ -1,10 +1,9 @@
 {
   "character": "Yiniana",
-  "promptVersion": 20,
+  "promptVersion": 26,
   "presentationMode": "illustrated-story",
   "comfyModelRoot": "~/services/comfyui/comfyui/models",
-  "identityImage": "~/Music/claudia/images/Yiniana_green_shirt_1824x1024.png",
-  "sceneCanvasImage": "~/Music/claudia/images/Yiniana_1360x752.png",
+  "identityImage": "~/Music/claudia/images/Yiniana_1360x752.png",
   "motionModel": "qwen3.5:9b",
   "story": {
     "model": "qwen3.5:9b",

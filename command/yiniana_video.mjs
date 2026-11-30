@@ -175,6 +175,14 @@ async function prepareWidescreenIdentity(sourcePath, outputPath, width, height) 
   ]);
 }
 
+async function prepareNeutralSceneCanvas(outputPath, width, height) {
+  await ensureDirectory(path.dirname(outputPath));
+  await runCapture("ffmpeg", [
+    "-v", "error", "-y", "-f", "lavfi", "-i", `color=c=0xe8e2d8:s=${width}x${height}:d=1`,
+    "-frames:v", "1", "-vf", "format=rgb24", outputPath
+  ]);
+}
+
 function comfyHost() {
   return String(process.env.PYA_DRAW_HOST || DEFAULT_COMFY_HOST).replace(/\/+$/u, "");
 }
@@ -494,7 +502,9 @@ async function promptSceneCuts({ songId, timeline, selectedCuts, profile, storyP
     character: profile.character,
     identityLocks: profile.identityLocks,
     wardrobe: profile.wardrobe,
-    imageStyle: profile.imageStyle
+    imageStyle: profile.imageStyle,
+    interpretation: profile.story?.interpretation,
+    forbiddenVisuals: profile.story?.forbiddenVisuals
   });
   const storySignature = crypto.createHash("sha256").update(JSON.stringify(storyPlan)).digest("hex");
   const model = profile.story?.model || resolveTextModel(process.env.PYA_MIND_MODEL || "");
@@ -734,6 +744,7 @@ async function runProof({ songId, profile, workflowPrompt, storyPlan, sectionedC
       identityLocks: profile.identityLocks,
       wardrobe: profile.wardrobe,
       imageStyle: profile.imageStyle,
+      supportingCharacterDesigns: (storyPlan?.cast ?? []).filter(person => String(person?.role ?? "").trim().toLowerCase() !== String(profile.character ?? "yiniana").trim().toLowerCase()),
       hasIdentityReference: Boolean(identityReferenceImage),
       imageReferenceMode: profile.imageEdit.backend === "flux2-klein-4b" ? "character-first" : "identity-second"
     });
@@ -857,6 +868,7 @@ async function runFullRender({ songId, profile, workflowPrompt, storyPlan, secti
       identityLocks: profile.identityLocks,
       wardrobe: profile.wardrobe,
       imageStyle: profile.imageStyle,
+      supportingCharacterDesigns: (storyPlan?.cast ?? []).filter(person => String(person?.role ?? "").trim().toLowerCase() !== String(profile.character ?? "yiniana").trim().toLowerCase()),
       hasIdentityReference: Boolean(identityReferenceImage),
       imageReferenceMode: profile.imageEdit.backend === "flux2-klein-4b" ? "character-first" : "identity-second"
     });
@@ -1080,6 +1092,7 @@ export async function main(argv = process.argv) {
   const sceneCanvasImage = path.join(runRoot, "scene-canvas.png");
   if (!fsSync.existsSync(sceneCanvasImage)) {
     if (sceneCanvasSource) await fs.copyFile(sceneCanvasSource, sceneCanvasImage);
+    else if (isKlein) await prepareNeutralSceneCanvas(sceneCanvasImage, profile.imageEdit.width, profile.imageEdit.height);
     else await prepareWidescreenIdentity(sourceImage, sceneCanvasImage, profile.imageEdit.width, profile.imageEdit.height);
   }
   if (mode === "proof") {

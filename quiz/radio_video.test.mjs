@@ -276,21 +276,34 @@ test("edit prompts anchor the illustrated character design, wardrobe, lyric, and
   assert.throws(() => buildCharacterEditPrompt(), /lyric or scene/u);
 });
 
-test("Klein edit prompt makes image one the identity source and image two a loose scene reference", () => {
+test("Klein edit prompt makes image one the sole identity source and image two a blank canvas", () => {
   const prompt = buildCharacterEditPrompt({
     lyric: "The neighbor offers the child a warm scarf.",
     sceneDescription: "Yiniana waits beside a quiet garden gate while the neighbor comforts a child.",
     identityLocks: ["the exact face from the source image", "long black hair with the neon green streak"],
     wardrobe: WARDROBE,
     imageStyle: "hand-drawn 2D storybook cartoon",
+    supportingCharacterDesigns: [{ role: "Neighbor", design: "short curly red hair and a grey coat" }],
     hasIdentityReference: true,
     imageReferenceMode: "character-first"
   });
-  assert.match(prompt, /Image 1 is Yiniana's character identity source/u);
-  assert.match(prompt, /Image 2 is only a loose scene-composition reference/u);
+  assert.match(prompt, /Image 1 is Yiniana's sole character identity source/u);
+  assert.match(prompt, /Image 2 is a neutral blank canvas with no character/u);
+  assert.match(prompt, /only the named people required by the written story moment, one figure per role/u);
+  assert.match(prompt, /do not add clones, duplicates, or twins/u);
   assert.match(prompt, /identity cues from Image 1/u);
-  assert.match(prompt, /let the story prompt determine its setting and objects/u);
+  assert.match(prompt, /invent the setting and objects from the story prompt/u);
   assert.match(prompt, /exact face from Image 1/u);
+  assert.match(prompt, /identity markers and her white pearlescent gown belong only to Yiniana/u);
+  assert.match(prompt, /Neighbor: short curly red hair and a grey coat/u);
+  assert.match(prompt, /Keep these established supporting character designs consistent and distinct/u);
+  assert.doesNotMatch(prompt, /The current lyric moment/u);
+  assert.match(prompt, /no visible text or writing anywhere/u);
+  assert.throws(() => buildCharacterEditPrompt({
+    lyric: "A lyric without a visual description",
+    hasIdentityReference: true,
+    imageReferenceMode: "character-first"
+  }), /visual story description/u);
 });
 
 test("dense scene prompts build one continuous illustrated story with a final-chorus payoff", () => {
@@ -298,9 +311,18 @@ test("dense scene prompts build one continuous illustrated story with a final-ch
     character: "Yiniana",
     identityLocks: ["long black hair with a neon green streak", "the indigo eye-shaped hair clip"],
     wardrobe: WARDROBE,
-    imageStyle: "hand-drawn storybook cartoon"
+    imageStyle: "hand-drawn storybook cartoon",
+    interpretation: "Lyric walls are metaphors, never physical objects.",
+    forbiddenVisuals: ["stone wall", "glowing angel"]
   });
   assert.match(prompt, /exactly four concise sentences/u);
+  assert.match(prompt, /names every person who must appear/u);
+  assert.match(prompt, /including the person receiving help, once and clearly in frame/u);
+  assert.match(prompt, /never turn a lyric metaphor into a literal prop/u);
+  assert.match(prompt, /Describe every supporting person who appears with their own distinct hair and clothing/u);
+  assert.match(prompt, /Yiniana alone has the black hair with green streak/u);
+  assert.match(prompt, /Lyric walls are metaphors/u);
+  assert.match(prompt, /stone wall, glowing angel/u);
   assert.match(prompt, /accepted story arc/u);
   assert.match(prompt, /neon green streak/u);
   assert.match(prompt, /sheer structured nano-mesh cape/u);
@@ -642,14 +664,14 @@ test("Yiniana's Klein profile matches the recent four-step identity-reference wo
   assert.match(profile.imageEdit.modelFile, /flux-2-klein-4b-fp8/u);
   assert.equal(profile.imageEdit.clipFile, "qwen_3_4b.safetensors");
   assert.match(profile.imageEdit.workflowFile, /image_flux2_klein_image_edit_4b_distilled/u);
-  assert.match(profile.identityImage, /Yiniana_green_shirt_1824x1024\.png/u);
-  assert.match(profile.sceneCanvasImage, /Yiniana_1360x752\.png/u);
+  assert.match(profile.identityImage, /Yiniana_1360x752\.png/u);
+  assert.equal(profile.sceneCanvasImage, undefined);
   assert.deepEqual(profile.proofCutPositions, [0, 0.72, 0.86]);
   assert.equal(profile.presentationMode, "illustrated-story");
   assert.equal(profile.video.lipSync, false);
   assert.equal(profile.video.audioConditioning, "silent");
   assert.equal(profile.video.segmentTimeoutSeconds, 900);
-  assert.equal(profile.promptVersion, 20);
+  assert.equal(profile.promptVersion, 26);
   assert.equal(profile.story.maxAttempts, 7);
   assert.match(profile.negativePrompt, /missing neon green hair streak/u);
   assert.match(profile.imageStyle, /hand-drawn 2D storybook cartoon/iu);

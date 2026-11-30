@@ -76,7 +76,7 @@ export function chooseProofCuts(cuts = [], positions = [0, 0.36, 0.72]) {
   return [...selected].sort((a, b) => a - b).map(index => cuts[index]);
 }
 
-export function buildCharacterEditPrompt({ lyric = "", sceneDescription = "", identityLocks = [], wardrobe = "", imageStyle = "", hasIdentityReference = false, imageReferenceMode = "identity-second" } = {}) {
+export function buildCharacterEditPrompt({ lyric = "", sceneDescription = "", identityLocks = [], wardrobe = "", imageStyle = "", supportingCharacterDesigns = [], hasIdentityReference = false, imageReferenceMode = "identity-second" } = {}) {
   const identityImageLabel = imageReferenceMode === "character-first" ? "Image 1" : "Image 2";
   const lockText = (Array.isArray(identityLocks) ? identityLocks : [])
     .map(value => String(value ?? "").trim())
@@ -87,37 +87,54 @@ export function buildCharacterEditPrompt({ lyric = "", sceneDescription = "", id
   const lyricText = String(lyric ?? "").replace(/\s+/g, " ").trim();
   const sceneText = String(sceneDescription ?? "").replace(/\s+/g, " ").trim();
   if (!lyricText && !sceneText) throw new Error("character edit prompt requires a lyric or scene description");
+  if (imageReferenceMode === "character-first" && !sceneText) {
+    throw new Error("character-first image edit requires a visual story description");
+  }
   const wardrobeText = String(wardrobe ?? "").replace(/\s+/g, " ").trim();
+  const supportingCastText = (Array.isArray(supportingCharacterDesigns) ? supportingCharacterDesigns : [])
+    .map(person => `${String(person?.role ?? "").trim()}: ${String(person?.design ?? "").trim()}`)
+    .filter(value => value !== ":")
+    .join("; ");
   return [
     hasIdentityReference && imageReferenceMode === "character-first"
-      ? "Create a new 16:9 frame for a hand-drawn animated story. Image 1 is Yiniana's character identity source and controls her face, hairstyle, green streak, blue eye-shaped clip, headset, and skin tone. Image 2 is only a loose scene-composition reference; follow the written setting and action, and do not copy or duplicate its person. Stylize her as a simple illustrated character. Depict Yiniana once."
+      ? "Create a new 16:9 frame for a hand-drawn animated story. Image 1 is Yiniana's sole character identity source and controls her face, hairstyle, green streak, blue eye-shaped clip, headset, and skin tone. Image 2 is a neutral blank canvas with no character or scene to copy; use it only as the background canvas and follow the written setting and action. Show only the named people required by the written story moment, one figure per role, with no background crowd or extra people. Depict Yiniana exactly once; do not add clones, duplicates, or twins. Any supporting people must look clearly different from Yiniana."
       : hasIdentityReference
         ? "Create a 16:9 landscape frame from a hand-drawn animated story. Image 1 controls the character placement and pose; Image 2 is the identity-design reference. Stylize the woman as a simple illustrated character rather than a detailed portrait. Keep her recognizable silhouette, hairstyle, green streak, blue eye-shaped clip, headset, and skin tone consistent. Depict her once."
       : "Edit the input image into a 16:9 landscape illustrated story frame.",
-    lyricText ? `The current lyric moment is: ${lyricText}.` : "",
+    lyricText && imageReferenceMode !== "character-first" ? `The current lyric moment is: ${lyricText}.` : "",
     sceneText ? `Use this story moment and setting: ${sceneText}` : "",
     hasIdentityReference && imageReferenceMode === "character-first"
-      ? `Keep the same simplified illustrated face design and identity cues from ${identityImageLabel}: ${lockText || "same face silhouette, long black hair, green streak, blue eye-shaped clip, and headset"}. Use Image 2 only for loose framing or colors; let the story prompt determine its setting and objects. Use clean facial shapes and consistent colors; do not redesign her. `
+      ? `Keep the same simplified illustrated face design and identity cues from ${identityImageLabel}: ${lockText || "same face silhouette, long black hair, green streak, blue eye-shaped clip, and headset"}. These identity markers and her white pearlescent gown belong only to Yiniana: never give another character her black hair, green streak, blue eye-shaped clip, headset, or gown. ${supportingCastText ? `Keep these established supporting character designs consistent and distinct: ${supportingCastText}.` : "Give every supporting character a clearly different face, hair color, accessories, and outfit, following the scene description."} Use Image 2 only as a blank background canvas; invent the setting and objects from the story prompt. Use clean facial shapes and consistent colors; do not redesign or duplicate her. `
       : hasIdentityReference
         ? `Keep the same simplified illustrated face design and stable identity cues from both references: ${lockText || "same face silhouette, long black hair, green streak, blue eye-shaped clip, and headset"}. Use a small number of clean facial shapes and consistent colors; do not invent jewelry, markings, or a different character. `
       : "Use the input image as the single character-design reference. Keep the same illustrated silhouette, palette, and signature details: " + (lockText || "all visible identity cues from the input image") + ".",
     wardrobeText ? `Dress her in this established outfit: ${wardrobeText}.` : "Keep her established outfit consistent with the input image.",
     "Use a readable medium or wide story frame with a clear action and uncluttered staging. Keep the green hair streak, eye-shaped clip, headset, and costume silhouette recognizable; simplify facial details instead of rendering photorealistic skin. Keep hands and props away from the face. Leave room for the environment and supporting character to show what is happening.",
+    "Show no visible text or writing anywhere: no letters, words, lyrics, captions, signs, labels, logos, or watermarks.",
     String(imageStyle ?? "").trim()
   ].filter(Boolean).join(" ");
 }
 
-export function buildDenseScenePromptInstruction({ character = "Yiniana", identityLocks = [], wardrobe = "", imageStyle = "" } = {}) {
+export function buildDenseScenePromptInstruction({ character = "Yiniana", identityLocks = [], wardrobe = "", imageStyle = "", interpretation = "", forbiddenVisuals = [] } = {}) {
   const identityText = (Array.isArray(identityLocks) ? identityLocks : [])
     .map(value => String(value ?? "").trim())
     .filter(Boolean)
     .join("; ");
   const wardrobeText = String(wardrobe ?? "").replace(/\s+/g, " ").trim();
   const styleText = String(imageStyle ?? "").replace(/\s+/g, " ").trim();
+  const interpretationText = String(interpretation ?? "").replace(/\s+/g, " ").trim();
+  const forbiddenText = (Array.isArray(forbiddenVisuals) ? forbiddenVisuals : [])
+    .map(value => String(value ?? "").replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join(", ");
   return [
     `Write one visual-only keyframe prompt for a hand-drawn animated story starring ${String(character || "Yiniana").trim()} as the same illustrated character in every scene.`,
-    "Return exactly four concise sentences, 35 to 75 words total: first sentence advances the accepted story beat with a concrete action; second describes stable character design and clothing; third gives the story setting and recurring visual motif; fourth gives mood and lighting.",
+    "Return exactly four concise sentences, 35 to 75 words total: first sentence advances the accepted story beat with a concrete action and names every person who must appear; second describes the protagonist and recurring cast designs; third gives the setting and an ordinary story object; fourth gives mood and lighting.",
     "Use the accepted story arc, section job, current story beat, previous_cut, next_cut, full_script, and earlier prompts to make one continuous cause-and-effect story. Keep the same small cast, locations, and recurring props unless the story plan explicitly advances them.",
+    "Show every person named by the current beat, including the person receiving help, once and clearly in frame. Do not add background people, duplicates, or unmentioned roles. A prop may appear only for its ordinary practical use; never turn a lyric metaphor into a literal prop, wall, creature, magical effect, or transformation. If the story plan and interpretation disagree, follow the interpretation and show the human action.",
+    "Describe every supporting person who appears with their own distinct hair and clothing, and state where they stand and what they do. Yiniana alone has the black hair with green streak, blue eye-shaped clip, headset, and white gown; never copy these identity cues onto a child or neighbor.",
+    interpretationText ? `Interpretation rules: ${interpretationText}` : "Treat abstract lyric images as metaphors for human choices and actions.",
+    forbiddenText ? `Never depict these forbidden lyric images literally: ${forbiddenText}.` : "Never visualize abstract lyric images as physical objects or supernatural events.",
     `Keep these character details stable: ${identityText || "the exact identity in the reference image"}.`,
     wardrobeText ? `Keep this wardrobe consistent: ${wardrobeText}.` : "Keep the wardrobe consistent with the reference image.",
     styleText ? `Visual style: ${styleText}.` : "Use a simple 2D storybook cartoon with bold outlines, flat colors, and soft cel shading.",
