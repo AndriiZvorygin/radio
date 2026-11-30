@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 export const VIDEO_PROFILE_PATH = "video/yiniana.json";
+export const MAX_LTX_SEGMENT_SECONDS = 12;
 
 export function expandHomePath(value, home = process.env.HOME || "") {
   const input = String(value ?? "").trim();
@@ -63,6 +64,9 @@ export function buildVideoTimeline(cuts = [], durationSeconds) {
     const since = row.since;
     const until = index + 1 < rows.length ? rows[index + 1].since : duration;
     if (until <= since) throw new Error(`video timeline has no playable duration at cut ${row.index}`);
+    if (until - since > MAX_LTX_SEGMENT_SECONDS) {
+      throw new Error(`video timeline cut ${row.index} is ${(until - since).toFixed(2)} seconds; LTX segments must be at most ${MAX_LTX_SEGMENT_SECONDS} seconds`);
+    }
     return {
       ...row,
       sourceStart: since,
@@ -116,11 +120,24 @@ export function buildCharacterEditPrompt({ lyric = "", sceneDescription = "", id
       : hasIdentityReference
         ? `Keep the same simplified illustrated face design and stable identity cues from both references: ${lockText || "same face silhouette, long black hair, green streak, blue eye-shaped clip, and headset"}. Use a small number of clean facial shapes and consistent colors; do not invent jewelry, markings, or a different character. `
       : "Use the input image as the single character-design reference. Keep the same illustrated silhouette, palette, and signature details: " + (lockText || "all visible identity cues from the input image") + ".",
-    wardrobeText ? `Dress her in this established outfit: ${wardrobeText}.` : "Keep her established outfit consistent with the input image.",
+    wardrobeText ? `Dress her in this established outfit: ${wardrobeText}. This wardrobe lock overrides any conflicting clothing detail in the scene description; do not infer her outfit from her black headset.` : "Keep her established outfit consistent with the input image.",
+    "Follow each named action and prop owner exactly. If a supporting character is assigned an object, keep it with that person; Yiniana must not take or hold it unless the story moment explicitly assigns it to her.",
     "Use a readable medium or wide story frame with a clear action and uncluttered staging. Keep the green hair streak, eye-shaped clip, headset, and costume silhouette recognizable; simplify facial details instead of rendering photorealistic skin. Keep hands and props away from the face. Leave room for the environment and supporting character to show what is happening.",
     "Show no visible text or writing anywhere: no letters, words, lyrics, captions, signs, labels, logos, or watermarks.",
     String(imageStyle ?? "").trim()
   ].filter(Boolean).join(" ");
+}
+
+export function namedSupportingCharacterDesigns(cast = [], sceneDescription = "", character = "Yiniana") {
+  const sceneNames = new Set(
+    String(sceneDescription ?? "").toLocaleLowerCase("en-CA").match(/[\p{L}][\p{L}'’-]*/gu) ?? []
+  );
+  const leadName = String(character ?? "Yiniana").trim().toLocaleLowerCase("en-CA");
+  return (Array.isArray(cast) ? cast : []).filter(person => {
+    const roleName = String(person?.role ?? "").match(/^([\p{Lu}][\p{L}'’-]*)/u)?.[1] ?? "";
+    const name = roleName.toLocaleLowerCase("en-CA");
+    return name && name !== leadName && sceneNames.has(name);
+  });
 }
 
 export function buildDenseScenePromptInstruction({ character = "Yiniana", identityLocks = [], wardrobe = "", imageStyle = "", interpretation = "", forbiddenVisuals = [] } = {}) {
@@ -137,16 +154,23 @@ export function buildDenseScenePromptInstruction({ character = "Yiniana", identi
     .join(", ");
   return [
     `Write one visual-only keyframe prompt for a hand-drawn animated story starring ${String(character || "Yiniana").trim()} as the same illustrated character in every scene.`,
-    "Return exactly four concise sentences, 35 to 75 words total: first sentence advances the accepted story beat with a concrete action and names every person who must appear; second describes the protagonist and recurring cast designs; third gives the setting and an ordinary story object; fourth gives mood and lighting.",
-    "Use the accepted story arc, section job, current story beat, previous_cut, next_cut, full_script, and earlier prompts to make one continuous cause-and-effect story. Keep the same small cast, locations, and recurring props unless the story plan explicitly advances them.",
+    "Return exactly four concise sentences, 35 to 75 words total: first sentence advances the accepted story beat with a concrete action and names every person who must appear; second describes the protagonist and recurring cast designs; third gives the beat's specific setting and an ordinary story object; fourth gives the exact camera composition and staging, mood, and lighting.",
+    "The current lyric cut and its accepted story beat are the visual anchor. Use previous_cut, next_cut, and full_script only to resolve names or references; if the current beat changes event or place, hard-switch to it. Use previous_prompt_1 and previous_prompt_2 only as novelty guards, never as scene content to copy. Make this image visibly different from the previous two in action, shot scale/angle, character placement, and visible story details while keeping the story's cause and effect clear.",
+    "Show only the action and story state assigned to this exact cut. The section turn, exit state, next beat, and later chorus are continuity context only; never preview an action before the cut that names it. Show the need first, then place the helpful act in its assigned cut.",
+    "The cast design defines stable appearance, not a permanent emotion or pose. Let posture and expression change with the current beat; never keep someone guarded after the story shows them opening up.",
+    "Do not make the protagonist act by default. Animate only actions assigned to characters by this cut; if Yiniana is an observer, keep her observing with her hands free.",
+    "The current beat and section are the only source for this cut's story props and action. Ordinary background elements intrinsic to the setting are fine, but story props from an earlier scene do not travel with a character across a hard event or place change; include one only when the current beat or section names it. Carry character identity, not old set dressing.",
+    "Keep every named story object with the person the current beat assigns it to. Do not transfer a map, bag, box, or other object to Yiniana or another character just to put it in the foreground.",
+    "Use the exact setting, composition, and staging named in the current story beat. A location may continue across a planned story episode, but every shot must have a new action and staging; never repeat the same tableau. Change location only when the current beat advances the story. Keep the cast and character designs stable while moving through the planned everyday locations.",
     "Show every person named by the current beat, including the person receiving help, once and clearly in frame. Do not add background people, duplicates, or unmentioned roles. A prop may appear only for its ordinary practical use; never turn a lyric metaphor into a literal prop, wall, creature, magical effect, or transformation. If the story plan and interpretation disagree, follow the interpretation and show the human action.",
     "Describe every supporting person who appears with their own distinct hair and clothing, and state where they stand and what they do. Yiniana alone has the black hair with green streak, blue eye-shaped clip, headset, and white gown; never copy these identity cues onto a child or neighbor.",
+    "Apply Yiniana's wardrobe exactly as stated in the wardrobe lock. Her black headset does not mean that her gown or clothing is black; never change the outfit color or design.",
     interpretationText ? `Interpretation rules: ${interpretationText}` : "Treat abstract lyric images as metaphors for human choices and actions.",
     forbiddenText ? `Never depict these forbidden lyric images literally: ${forbiddenText}.` : "Never visualize abstract lyric images as physical objects or supernatural events.",
     `Keep these character details stable: ${identityText || "the exact identity in the reference image"}.`,
     wardrobeText ? `Keep this wardrobe consistent: ${wardrobeText}.` : "Keep the wardrobe consistent with the reference image.",
     styleText ? `Visual style: ${styleText}.` : "Use a simple 2D storybook cartoon with bold outlines, flat colors, and soft cel shading.",
-    "Keep faces simple and consistent; carry character identity through silhouette, hair streak, clip, headset, and costume. Vary readable story actions and camera distance. Show the same visual motif changing meaning across repeated choruses, and make the final chorus pay off the established story rather than start a new one.",
+    "Keep faces simple and consistent; carry character identity through silhouette, hair streak, clip, headset, and costume. Show the current beat as a genuinely new composition rather than a small pose variation. Show the same visual motif changing meaning across repeated choruses, and make the final chorus pay off the established story rather than start a new one.",
     "Do not make her sing, lip-sync, address the camera, or pose as a performer. Avoid unrelated symbolic tableaux, fine hand choreography, close-up fingers, visible text, titles, logos, and watermarks. Output only the four-sentence prompt."
   ].join(" ");
 }
@@ -159,7 +183,10 @@ export function buildDenseMotionPromptInstruction({ character = "Yiniana", ident
   const wardrobeText = String(wardrobe ?? "").replace(/\s+/g, " ").trim();
   return [
     `You are the animation director for one shot in a continuous illustrated story starring ${String(character || "Yiniana").trim()}. Inspect the attached edited still before planning motion.`,
-    "Use the accepted story beat to decide what changes and the still to decide how that action can physically happen. Carry the same people, objects, location, and visual motif forward from the story arc and adjacent cuts.",
+    "Use the attached still as the authoritative source for the current shot. Use the accepted story beat to decide what changes and the still to decide how that action can physically happen. Carry character identity forward, but do not import props, actions, or set details from another cut unless they are visible in this still or named in this beat.",
+    "Animate only the action assigned to this exact cut. Section turns, next cuts, and later choruses are context only; never preview or complete an action before the beat that names it.",
+    "Use earlier_motion_prompts only as novelty guards: this shot must have a different body action and camera move from the previous two. Do not copy their action, object use, or camera motion.",
+    "Do not make the protagonist act by default. Animate only actions assigned to actors by the current beat; if Yiniana is observing, keep her observing with her hands free.",
     "Write one specific continuous action sequence in 35 to 70 words. Show a readable change from opening through middle to ending, and make the result of the action visible. Add one motivated camera move that reveals or follows the story event.",
     "Do not give a menu of possible movements, generic advice, a static pose, a scene change, or new props, people, wardrobe, or locations. Keep the lead's illustrated identity and clothing stable; use these locks: " + (identityText || "the exact character design in the attached still") + ".",
     wardrobeText ? `Preserve this wardrobe: ${wardrobeText}.` : "Preserve the wardrobe visible in the attached still.",

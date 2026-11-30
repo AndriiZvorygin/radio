@@ -30,12 +30,14 @@ import {
   expandHomePath,
   managedGpuWaitTimeoutMs,
   missingModelFiles,
+  namedSupportingCharacterDesigns,
   restoreComfyWidgetInputs,
   resolveVideoNegativePrompt,
   validateMotionPrompt
 } from "../program/library/radio_video.mjs";
 import {
   assignStorySectionsToCuts,
+  buildNarrativeStoryRefineryFeedback,
   buildNarrativeStoryPrompts,
   buildNarrativeStorySchema,
   parseNarrativeStoryReply,
@@ -282,7 +284,7 @@ function stableSeed(value) {
   return crypto.createHash("sha256").update(String(value)).digest().readUInt32BE(0);
 }
 
-async function requestManagedPromptMind({ host, model, systemPrompt, cutText, options = {}, format = "" }) {
+async function requestManagedPromptMind({ host, model, systemPrompt, cutText, options = {}, format = "", vramRequiredMb = 0, deviceId = "", timeoutMs = 600000 }) {
   const managerUrl = resolveGpuHousekeeperUrl({
     managerUrl: process.env.PYA_GPU_HOUSEKEEPER_URL || "",
     ollamaUrl: host
@@ -297,11 +299,18 @@ async function requestManagedPromptMind({ host, model, systemPrompt, cutText, op
     format,
     think: false,
     keepAlive: 300,
+    timeoutMs,
     ollamaUrl: host,
     managerUrl,
     requireManager: true,
     allowDirect: false,
-    env: { ...process.env, PYA_GPU_MANAGER_REQUIRED: "true", PYA_GPU_MANAGER_ALLOW_DIRECT: "false" }
+    env: {
+      ...process.env,
+      ...(Number(vramRequiredMb) > 0 ? { PYA_OLLAMA_VRAM_REQUIRED_MB: String(Math.trunc(Number(vramRequiredMb))) } : {}),
+      ...(String(deviceId).trim() ? { PYA_GPU_DEVICE_ID: String(deviceId).trim() } : {}),
+      PYA_GPU_MANAGER_REQUIRED: "true",
+      PYA_GPU_MANAGER_ALLOW_DIRECT: "false"
+    }
   });
   const prompt = String(response?.message?.content ?? response?.response ?? "").trim();
   if (!prompt) throw new Error("managed scene prompt request returned no prompt text");
@@ -372,15 +381,8 @@ function storySourcePacket({ sections, sectionedCuts }) {
 async function refineNarrativeStory({ songId, profile, sections, sectionedCuts, runRoot }) {
   const storyPath = path.join(runRoot, "story-plan.json");
   const refineryPath = path.join(runRoot, "story-refinery.json");
+  const model = profile.story?.model || profile.motionModel || "qwen3.5:9b";
   const source = storySourcePacket({ sections, sectionedCuts });
-  const sourceSignature = crypto.createHash("sha256").update(source).digest("hex");
-  const validationOptions = { forbiddenVisuals: profile.story?.forbiddenVisuals || [] };
-  const prior = fsSync.existsSync(storyPath) ? await readJson(storyPath) : null;
-  if (prior?.sourceSignature === sourceSignature) {
-    const errors = validateNarrativeStoryPlan(prior.story, sectionedCuts, validationOptions);
-    if (!errors.length) return prior.story;
-  }
-
   const prompts = buildNarrativeStoryPrompts({
     character: profile.character,
     style: profile.imageStyle,
@@ -390,6 +392,16 @@ async function refineNarrativeStory({ songId, profile, sections, sectionedCuts, 
     sectionIds: sections.map(section => section.id),
     cutIndexes: sectionedCuts.map(cut => cut.index)
   });
+  const storySchema = buildNarrativeStorySchema(sectionedCuts);
+  const sourceSignature = crypto.createHash("sha256")
+    .update(JSON.stringify({ source, prompts, storySchema, model }))
+    .digest("hex");
+  const validationOptions = { forbiddenVisuals: profile.story?.forbiddenVisuals || [] };
+  const prior = fsSync.existsSync(storyPath) ? await readJson(storyPath) : null;
+  if (prior?.sourceSignature === sourceSignature) {
+    const errors = validateNarrativeStoryPlan(prior.story, sectionedCuts, validationOptions);
+    if (!errors.length) return prior.story;
+  }
   const historyEntries = [];
   const historyRoot = path.dirname(runRoot);
   const historyDirectories = await fs.readdir(historyRoot, { withFileTypes: true }).catch(() => []);
@@ -419,14 +431,16 @@ async function refineNarrativeStory({ songId, profile, sections, sectionedCuts, 
     await fs.rename(`${storyPath}.tmp`, storyPath);
     return acceptedStory;
   }
-  const model = profile.story?.model || profile.motionModel || "qwen3.5:9b";
   const host = process.env.OLLAMA_HOST || "http://localhost:11434";
-  const attemptLimit = Math.max(1, Math.min(7, Math.floor(Number(profile.story?.maxAttempts) || 3)));
-  const attempts = [...(previousHistory?.attempts ?? [])];
+  const attemptLimit = Math.max(1, Math.min(16, Math.floor(Number(profile.story?.maxAttempts) || 3)));
+  const isTransientRouteFailure = attempt => (Array.isArray(attempt?.errors) ? attempt.errors : [])
+    .some(error => /no local or peer route is executable|peer execution slot occupied/iu.test(String(error ?? "")));
+  const attempts = [...(previousHistory?.attempts ?? [])].filter(attempt => !isTransientRouteFailure(attempt));
+  let reusableCandidate = [...(previousHistory?.attempts ?? [])].reverse()
+    .map(attempt => attempt?.candidate)
+    .find(candidate => candidate && validateNarrativeStoryPlan(candidate, sectionedCuts, validationOptions).length === 0) ?? null;
   const lastAttempt = attempts.at(-1);
-  let feedback = lastAttempt
-    ? [lastAttempt.review, ...(lastAttempt.errors ?? [])].filter(Boolean).join("\n")
-    : "";
+  let feedback = buildNarrativeStoryRefineryFeedback(lastAttempt, sectionedCuts, validationOptions);
 
   for (let attempt = attempts.length + 1; attempt <= attemptLimit; attempt += 1) {
     let raw = "";
@@ -435,22 +449,30 @@ async function refineNarrativeStory({ songId, profile, sections, sectionedCuts, 
     let review = "";
     let verdict = "REVISE";
     try {
-      raw = await requestManagedPromptMind({
-        host,
-        model,
-        systemPrompt: prompts.draft,
-        cutText: `SOURCE AND TIMED CUTS:\n${source}${feedback ? `\n\nREVISION NOTES FROM THE VERIFIER:\n${feedback}` : ""}`,
-        options: { temperature: 0.25, num_predict: 8192 },
-        format: buildNarrativeStorySchema(sectionedCuts)
-      });
-      candidate = parseNarrativeStoryReply(raw);
+      if (reusableCandidate) {
+        candidate = reusableCandidate;
+      } else {
+        raw = await requestManagedPromptMind({
+          host,
+          model,
+          systemPrompt: prompts.draft,
+          cutText: `SOURCE AND TIMED CUTS:\n${source}${feedback ? `\n\nREVISION NOTES FROM THE VERIFIER:\n${feedback}` : ""}`,
+          options: { temperature: 0.25, num_predict: 8192 },
+          format: storySchema,
+          vramRequiredMb: profile.story?.vramRequiredMb,
+          deviceId: profile.story?.deviceId
+        });
+        candidate = parseNarrativeStoryReply(raw);
+      }
       errors = validateNarrativeStoryPlan(candidate, sectionedCuts, validationOptions);
       if (!errors.length) {
         review = await requestManagedPromptMind({
           host,
           model,
           systemPrompt: prompts.verify,
-          cutText: `SOURCE SECTIONS AND TIMED CUTS:\n${source}\n\nCANDIDATE STORY PLAN:\n${JSON.stringify(candidate, null, 2)}`
+          cutText: `SOURCE SECTIONS AND TIMED CUTS:\n${source}\n\nCANDIDATE STORY PLAN:\n${JSON.stringify(candidate, null, 2)}`,
+          vramRequiredMb: profile.story?.vramRequiredMb,
+          deviceId: profile.story?.deviceId
         });
         const finalLine = review.trim().split(/\r?\n/u).at(-1)?.trim().toUpperCase() ?? "";
         verdict = finalLine === "PASS" ? "PASS" : "REVISE";
@@ -458,11 +480,16 @@ async function refineNarrativeStory({ songId, profile, sections, sectionedCuts, 
         review = errors.join("; ");
       }
     } catch (error) {
-      errors.push(String(error?.message ?? error));
-      review = String(error?.message ?? error);
+      const message = String(error?.message ?? error);
+      if (/no local or peer route is executable|peer execution slot occupied/iu.test(message)) {
+        throw new Error(`story refinery paused because GPU Housekeeper has no free route; existing story history is preserved: ${message}`);
+      }
+      errors.push(message);
+      review = message;
     }
 
     attempts.push({ attempt, candidate, errors, review, verdict, response: raw });
+    if (candidate === reusableCandidate) reusableCandidate = null;
     await ensureDirectory(runRoot);
     await fs.writeFile(`${refineryPath}.tmp`, `${JSON.stringify({
       songId,
@@ -508,7 +535,7 @@ async function promptSceneCuts({ songId, timeline, selectedCuts, profile, storyP
     forbiddenVisuals: profile.story?.forbiddenVisuals
   });
   const storySignature = crypto.createHash("sha256").update(JSON.stringify(storyPlan)).digest("hex");
-  const model = profile.story?.model || resolveTextModel(process.env.PYA_MIND_MODEL || "");
+  const model = profile.story?.sceneModel || profile.motionModel || profile.story?.model || resolveTextModel(process.env.PYA_MIND_MODEL || "");
   const host = process.env.OLLAMA_HOST || "http://localhost:11434";
   const history = [];
   let changed = false;
@@ -530,8 +557,7 @@ async function promptSceneCuts({ songId, timeline, selectedCuts, profile, storyP
       lesson: storyPlan.lesson,
       logline: storyPlan.logline,
       cast: storyPlan.cast,
-      motifs: storyPlan.motifs,
-      section: storySection,
+      section: storySection ? { sectionId: storySection.sectionId, setting: storySection.setting } : null,
       beat: storyBeat
     }, null, 2);
     const systemPrompt = `${baseInstruction}\n\nThe accepted story plan for the whole film and this cut is:\n${acceptedStoryContext}`;
@@ -560,15 +586,13 @@ async function promptSceneCuts({ songId, timeline, selectedCuts, profile, storyP
   return new Map(Object.entries(saved).map(([index, entry]) => [Number(index), String(entry?.prompt ?? "")]));
 }
 
-async function planVisionMotionPrompts({ songId, timeline, selectedCuts, profile, storyPlan, sectionedCuts, scenePrompts, imageFiles, host, runRoot }) {
+async function planVisionMotionPrompts({ songId, selectedCuts, profile, storyPlan, sectionedCuts, scenePrompts, imageFiles, host, runRoot }) {
   const filename = path.join(runRoot, "motion-prompts.json");
   let saved = {};
   if (fsSync.existsSync(filename)) {
     const document = await readJson(filename);
     if (document?.scenes && typeof document.scenes === "object") saved = document.scenes;
   }
-  const promptCuts = timeline.map(cut => ({ ...cut, obText: cut.text }));
-  const fullScript = buildDistinctFullScript(promptCuts);
   const instruction = buildDenseMotionPromptInstruction({
     character: profile.character,
     identityLocks: profile.identityLocks,
@@ -596,24 +620,15 @@ async function planVisionMotionPrompts({ songId, timeline, selectedCuts, profile
       }
     }
 
-    const index = timeline.findIndex(item => Number(item.index) === Number(cut.index));
-    const previousCut = timeline[index - 1]?.text || "none";
-    const nextCut = timeline[index + 1]?.text || "none";
     const sectionedCut = sectionedCuts.find(item => Number(item.index) === Number(cut.index));
     const storyBeat = storyPlan.beats.find(item => Number(item.cutIndex) === Number(cut.index));
     const storySection = storyPlan.sections.find(item => item.sectionId === sectionedCut?.sectionId);
     const previousMotion = history.slice(-2);
     const context = [
       `current_cut: ${cut.text}`,
-      `previous_cut: ${previousCut}`,
-      `next_cut: ${nextCut}`,
-      `full_script: ${fullScript}`,
       `story_logline: ${storyPlan.logline}`,
-      `story_lesson: ${storyPlan.lesson}`,
-      `story_cast: ${JSON.stringify(storyPlan.cast)}`,
-      `story_motifs: ${JSON.stringify(storyPlan.motifs)}`,
-      `section_job: ${JSON.stringify(storySection)}`,
-      `accepted_story_beat: ${JSON.stringify(storyBeat)}`,
+      `section_context: ${JSON.stringify(storySection ? { sectionId: storySection.sectionId, setting: storySection.setting } : null)}`,
+      `current_story_beat: ${JSON.stringify(storyBeat ? { action: storyBeat.action, consequence: storyBeat.consequence, setting: storyBeat.setting } : null)}`,
       `scene_plan: ${scenePlan || "Let the visible still and lyric determine the action."}`,
       ...(previousMotion.length ? [`earlier_motion_prompts: ${previousMotion.join(" | ")}`] : []),
       "Inspect the attached edited still. Describe only movement that fits its actual visible composition and objects."
@@ -745,7 +760,7 @@ async function runProof({ songId, profile, workflowPrompt, storyPlan, sectionedC
       identityLocks: profile.identityLocks,
       wardrobe: profile.wardrobe,
       imageStyle: profile.imageStyle,
-      supportingCharacterDesigns: (storyPlan?.cast ?? []).filter(person => String(person?.role ?? "").trim().toLowerCase() !== String(profile.character ?? "yiniana").trim().toLowerCase()),
+      supportingCharacterDesigns: namedSupportingCharacterDesigns(storyPlan?.cast, scenePrompts.get(cut.index), profile.character),
       hasIdentityReference: Boolean(identityReferenceImage),
       imageReferenceMode: profile.imageEdit.backend === "flux2-klein-4b" ? "character-first" : "identity-second"
     });
@@ -768,7 +783,6 @@ async function runProof({ songId, profile, workflowPrompt, storyPlan, sectionedC
   }
   const motionPrompts = await planVisionMotionPrompts({
     songId,
-    timeline,
     selectedCuts: proofCuts,
     profile,
     storyPlan,
@@ -869,7 +883,7 @@ async function runFullRender({ songId, profile, workflowPrompt, storyPlan, secti
       identityLocks: profile.identityLocks,
       wardrobe: profile.wardrobe,
       imageStyle: profile.imageStyle,
-      supportingCharacterDesigns: (storyPlan?.cast ?? []).filter(person => String(person?.role ?? "").trim().toLowerCase() !== String(profile.character ?? "yiniana").trim().toLowerCase()),
+      supportingCharacterDesigns: namedSupportingCharacterDesigns(storyPlan?.cast, scenePrompts.get(cut.index), profile.character),
       hasIdentityReference: Boolean(identityReferenceImage),
       imageReferenceMode: profile.imageEdit.backend === "flux2-klein-4b" ? "character-first" : "identity-second"
     });
@@ -897,7 +911,6 @@ async function runFullRender({ songId, profile, workflowPrompt, storyPlan, secti
   }
   const motionPrompts = await planVisionMotionPrompts({
     songId,
-    timeline,
     selectedCuts: timeline,
     profile,
     storyPlan,

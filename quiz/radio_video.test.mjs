@@ -21,14 +21,17 @@ import {
   chooseProofCuts,
   collectComfyMedia,
   expandHomePath,
+  MAX_LTX_SEGMENT_SECONDS,
   managedGpuWaitTimeoutMs,
   missingModelFiles,
+  namedSupportingCharacterDesigns,
   restoreComfyWidgetInputs,
   resolveVideoNegativePrompt,
   validateMotionPrompt
 } from "../program/library/radio_video.mjs";
 import {
   assignStorySectionsToCuts,
+  buildNarrativeStoryRefineryFeedback,
   buildNarrativeStoryPrompts,
   buildNarrativeStorySchema,
   parseNarrativeStoryReply,
@@ -77,6 +80,8 @@ test("the lyric timeline preserves aligned starts and ends at the song duration"
     [2, 1.5, 2.5],
     [3, 4, 3]
   ]);
+  assert.equal(MAX_LTX_SEGMENT_SECONDS, 12);
+  assert.throws(() => buildVideoTimeline([{ index: 1, since: 0, until: 1, obText: "Long cut" }], 13), /at most 12 seconds/u);
 });
 
 test("story sections retain repeated chorus occurrences and map timed cuts", () => {
@@ -120,28 +125,75 @@ test("story plan gates require a clear lesson, mapped beats, and final-chorus es
   const plan = {
     lesson: "Listening and helping can make frightened neighbors feel safe enough to trust again.",
     logline: "Yiniana helps one guarded neighbor reopen a divided courtyard, and the neighbors rebuild it together.",
+    fearCause: "Elias is new to the building and carries moving boxes through an unfamiliar lobby.",
     cast: [
       { role: "Yiniana", design: "adult woman with black hair, one green streak, blue clip, and headset" },
-      { role: "neighbor", design: "small child in a yellow coat carrying a blue paper lantern" }
+      { role: "Elias (Supporting)", design: "adult man with curly brown hair wearing a yellow coat" },
+      { role: "Mara (Newcomer)", design: "older woman with silver braided hair wearing a blue cardigan" }
     ],
     motifs: ["the stone courtyard wall", "the blue lantern", "the shared path"],
     sections: [
-      { sectionId: "verse-1", dramaticJob: "introduce isolation", entryState: "neighbors separated", turn: "Yiniana offers help", exitState: "one neighbor pauses", visualPayoff: "Yiniana moves one stone, revealing a narrow glint of lantern light" },
-      { sectionId: "chorus-1", dramaticJob: "show the first response", entryState: "one opening", turn: "the neighbor accepts help", exitState: "they cross together", visualPayoff: "two people share the opening" },
-      { sectionId: "chorus-2", dramaticJob: "resolve the whole community", entryState: "a new neighbor waits nearby", turn: "the frightened neighbor welcomes the newcomer and offers help repairing a lantern", exitState: "the newcomer joins them at the shared table", visualPayoff: "the whole group walks the new path together" }
+      { sectionId: "verse-1", setting: "apartment lobby", dramaticJob: "introduce isolation", entryState: "Elias, a new neighbor, carries moving boxes through the unfamiliar lobby", turn: "Yiniana offers help", exitState: "Elias pauses", visualPayoff: "Yiniana waits beside the moving boxes without crowding him" },
+      { sectionId: "chorus-1", setting: "community garden", dramaticJob: "show the first response", entryState: "one opening", turn: "the neighbor accepts help", exitState: "they cross together", visualPayoff: "two people share the opening" },
+      { sectionId: "chorus-2", setting: "community center", dramaticJob: "resolve the whole community", entryState: "Mara, a newcomer, waits near the courtyard gate", turn: "the frightened neighbor welcomes Mara and offers help repairing a lantern", exitState: "Mara joins them at the shared table", visualPayoff: "the whole group walks the new path together" }
     ],
-    finalChorusPayoff: "The frightened neighbor now welcomes others through the gate and leads them into the open courtyard.",
+    finalChorusPayoff: "The frightened neighbor welcomes Mara through the gate and leads her into the open courtyard.",
     beats: cuts.map((cut, index) => ({
       cutIndex: cut.index,
       sectionId: cut.sectionId,
       action: cut.sectionId === "chorus-2"
-        ? "The neighbor welcomes the newcomer and offers water at the courtyard gate."
-        : `Yiniana ${index === 0 ? "approaches the divided courtyard and notices the same hidden neighbor" : "continues the shared repair with the same neighbor as the opening widens"}.`,
+        ? "The neighbor welcomes Mara and offers water at the courtyard gate."
+        : index === 0
+          ? "Elias carries moving boxes into the lobby as Yiniana waits nearby."
+          : `Yiniana ${"continues the shared repair with the same neighbor as the opening widens"}.`,
       meaning: "The visible choice shows compassion replacing fear without judging the neighbor.",
-      consequence: "The neighbor responds with trust and the same community space becomes more open."
+      consequence: "The neighbor responds with trust and the same community space becomes more open.",
+      setting: ["apartment lobby", "community garden", "community center"][index],
+      composition: ["wide establishing shot", "over-the-shoulder shot", "high-angle wide shot"][index],
+      staging: [
+        "Yiniana left foreground, supporting person right midground",
+        "Yiniana foreground, supporting person deep background",
+        "Yiniana and supporting person side by side facing the same direction"
+      ][index]
     }))
   };
   assert.deepEqual(validateNarrativeStoryPlan(plan, cuts), []);
+  const vagueCause = structuredClone(plan);
+  vagueCause.fearCause = "Elias is new to the neighborhood and worries that neighbors will judge him.";
+  assert.ok(validateNarrativeStoryPlan(vagueCause, cuts).some(error => /opening verse must visibly establish/u.test(error)));
+  const undesignedNewcomer = structuredClone(plan);
+  undesignedNewcomer.cast.pop();
+  assert.ok(validateNarrativeStoryPlan(undesignedNewcomer, cuts).some(error => /newcomer needs a stable cast entry/u.test(error)));
+  const unnamedNewcomer = structuredClone(plan);
+  unnamedNewcomer.cast[2].role = "newcomer";
+  assert.ok(validateNarrativeStoryPlan(unnamedNewcomer, cuts).some(error => /personal name/u.test(error)));
+  const minorNewcomer = structuredClone(plan);
+  minorNewcomer.cast[2].design = "lost boy with curly brown hair wearing a blue coat";
+  assert.ok(validateNarrativeStoryPlan(minorNewcomer, cuts).some(error => /newcomer must be an adult/u.test(error)));
+  const conciseSupportDesign = structuredClone(plan);
+  conciseSupportDesign.cast[1].design = "Brunette bob haircut wearing mustard-yellow raincoat";
+  assert.deepEqual(validateNarrativeStoryPlan(conciseSupportDesign, cuts), []);
+  const repeatedShots = structuredClone(plan);
+  repeatedShots.beats.forEach(beat => {
+    beat.setting = "same garden gate";
+    beat.composition = "wide eye-level shot";
+    beat.staging = "Yiniana left foreground, supporting person right midground";
+  });
+  assert.ok(validateNarrativeStoryPlan(repeatedShots, cuts).some(error => /distinct everyday settings/u.test(error)));
+  assert.ok(validateNarrativeStoryPlan(repeatedShots, cuts).some(error => /distinct camera compositions/u.test(error)));
+  assert.ok(validateNarrativeStoryPlan(repeatedShots, cuts).some(error => /distinct character staging layouts/u.test(error)));
+  const repeatedRecent = structuredClone(plan);
+  repeatedRecent.beats[2].composition = repeatedRecent.beats[0].composition;
+  assert.ok(validateNarrativeStoryPlan(repeatedRecent, cuts).some(error => /previous two cuts/u.test(error)));
+  const repeatedAction = structuredClone(plan);
+  repeatedAction.beats[2].action = repeatedAction.beats[0].action;
+  assert.ok(validateNarrativeStoryPlan(repeatedAction, cuts).some(error => /action not repeated in either of the previous two cuts/u.test(error)));
+  const mismatchedSectionSetting = structuredClone(plan);
+  mismatchedSectionSetting.sections[0].setting = "community center";
+  assert.ok(validateNarrativeStoryPlan(mismatchedSectionSetting, cuts).some(error => /declared section setting/u.test(error)));
+  const repeatedStaging = structuredClone(plan);
+  repeatedStaging.beats[2].staging = repeatedStaging.beats[0].staging;
+  assert.ok(validateNarrativeStoryPlan(repeatedStaging, cuts).some(error => /staging not used in either of the previous two cuts/u.test(error)));
   assert.equal(selectAcceptedStoryRefineryCandidate({
     attempts: [{ verdict: "PASS", errors: [], candidate: structuredClone(plan) }]
   }, cuts)?.lesson, plan.lesson);
@@ -150,16 +202,49 @@ test("story plan gates require a clear lesson, mapped beats, and final-chorus es
   assert.equal(selectAcceptedStoryRefineryCandidate(invalidHistory, cuts), null);
   plan.beats[2].action = "The whole group shares a quiet moment by the courtyard gate.";
   assert.ok(validateNarrativeStoryPlan(plan, cuts).some(error => /final chorus beat must show/u.test(error)));
-  plan.beats[2].action = "The neighbor welcomes the newcomer and offers water at the courtyard gate.";
-  plan.sections[2].turn = "The neighbor leads a new mother inside and offers water.";
+  plan.beats[2].action = "The neighbor welcomes Mara and offers water at the courtyard gate.";
+  plan.sections[2].turn = "The neighbor leads Mara, a new mother, inside and offers water.";
   assert.deepEqual(validateNarrativeStoryPlan(plan, cuts), []);
-  plan.sections[2].turn = "the frightened neighbor welcomes the newcomer and offers help repairing a lantern";
+  const newResidentStory = structuredClone(plan);
+  newResidentStory.sections[2].entryState = "Mara, a new resident, waits outside the courtyard with two grocery bags.";
+  newResidentStory.sections[2].turn = "The neighbor takes Mara's grocery bag and guides her inside.";
+  newResidentStory.sections[2].exitState = "Mara enters safely with the neighbor, no longer alone.";
+  newResidentStory.beats[2].action = "The neighbor takes Mara's grocery bag and guides her toward the shared table.";
+  newResidentStory.finalChorusPayoff = "The neighbor takes Mara's grocery bag and guides her inside, carrying compassion forward.";
+  assert.deepEqual(validateNarrativeStoryPlan(newResidentStory, cuts), []);
+  const youngMotherStory = structuredClone(newResidentStory);
+  youngMotherStory.sections[2].entryState = "Mara, a young mother, arrives alone with a stroller and no free hands.";
+  youngMotherStory.sections[2].turn = "The neighbor takes Mara's hand and guides her inside.";
+  youngMotherStory.sections[2].exitState = "Mara enters safely with the neighbor, no longer alone.";
+  youngMotherStory.beats[2].action = "The neighbor takes Mara's hand and guides her toward the shared table.";
+  youngMotherStory.finalChorusPayoff = "The neighbor takes Mara's hand and guides her inside, carrying compassion forward.";
+  assert.deepEqual(validateNarrativeStoryPlan(youngMotherStory, cuts), []);
+  const mismatchedNewcomer = structuredClone(newResidentStory);
+  mismatchedNewcomer.beats[2].action = "The neighbor guides the lost child toward a nearby bench.";
+  mismatchedNewcomer.finalChorusPayoff = "The neighbor guides the lost child toward a nearby bench, carrying compassion forward.";
+  assert.ok(validateNarrativeStoryPlan(mismatchedNewcomer, cuts).some(error => /same named newcomer/u.test(error)));
+  assert.equal(buildNarrativeStoryRefineryFeedback({
+    candidate: newResidentStory,
+    errors: ["old recipient wording gate"],
+    review: "old recipient wording gate"
+  }, cuts), "");
+  const repairCandidate = structuredClone(newResidentStory);
+  repairCandidate.beats[1].action = repairCandidate.beats[0].action;
+  const repairFeedback = buildNarrativeStoryRefineryFeedback({
+    candidate: repairCandidate,
+    errors: ["stale validator wording"],
+    review: "stale validator wording"
+  }, cuts);
+  assert.match(repairFeedback, /Preserve its lesson, logline, cast/u);
+  assert.match(repairFeedback, /PREVIOUS CANDIDATE TO REPAIR/u);
+  assert.match(repairFeedback, /each story beat must use an action not repeated/u);
+  plan.sections[2].turn = "the frightened neighbor welcomes Mara, the newcomer, and offers help repairing a lantern";
   plan.beats[0].action = "Yiniana explains why the neighbor should trust her now.";
   assert.ok(validateNarrativeStoryPlan(plan, cuts).some(error => /stay nonverbal/u.test(error)));
   plan.beats[0].action = "Yiniana approaches the divided courtyard and notices the same hidden neighbor.";
   plan.sections[2].turn = "The neighbor feels more confident in the open courtyard";
   assert.ok(validateNarrativeStoryPlan(plan, cuts).some(error => /concrete compassionate action/u.test(error)));
-  plan.sections[2].turn = "the frightened neighbor welcomes the newcomer and offers help repairing a lantern";
+  plan.sections[2].turn = "the frightened neighbor welcomes Mara, the newcomer, and offers help repairing a lantern";
   plan.sections[1].visualPayoff = "The stone wall shrinks into golden light";
   assert.ok(validateNarrativeStoryPlan(plan, cuts, { forbiddenVisuals: ["stone wall", "wall shrinks"] }).some(error => /literalizes a forbidden image/u.test(error)));
   plan.sections[1].visualPayoff = "Two people share the opening";
@@ -181,6 +266,10 @@ test("story refinery prompts require child-clear teaching and a non-performing p
     forbiddenVisuals: ["stone wall", "glowing angel"]
   });
   assert.match(prompts.draft, /same adult woman/u);
+  assert.match(prompts.draft, /supporting person is the only guarded person/u);
+  assert.match(prompts.draft, /Use exactly one adult newcomer/u);
+  assert.match(prompts.draft, /bridge introduces this named person's visible need but does not solve it/u);
+  assert.match(prompts.draft, /Choose one canonical setting for each song section first/u);
   assert.match(prompts.draft, /final chorus shows that person initiating compassion/u);
   assert.match(prompts.draft, /exactly 3 timed cuts/u);
   assert.match(prompts.draft, /exactly 3 unique song sections/u);
@@ -190,15 +279,20 @@ test("story refinery prompts require child-clear teaching and a non-performing p
   assert.match(prompts.draft, /Treat lyric imagery as figurative language/u);
   assert.match(prompts.draft, /Do not make one beat per lyric line/u);
   assert.match(prompts.draft, /the first chorus earns only a small change in trust/u);
+  assert.match(prompts.draft, /through \d+ to \d+ distinct, plausible everyday locations/u);
+  assert.match(prompts.draft, /Let adjacent sections share a location when the story action continues/u);
+  assert.match(prompts.draft, /Use previous prompts only as novelty guards/u);
   assert.match(prompts.draft, /never performs or lip-syncs/u);
-  assert.match(prompts.draft, /state their hair color\/style and one specific clothing item/u);
+  assert.match(prompts.draft, /stable hair and clothing cues/u);
   assert.match(prompts.draft, /welcoming a new mother/u);
   assert.match(prompts.draft, /Finale contract for chorus-2/u);
   assert.match(prompts.verify, /supporting person must independently show compassion/u);
+  assert.match(prompts.verify, /same newcomer must appear in the bridge and final chorus/u);
   assert.match(prompts.verify, /specify both hair and a clothing item/u);
   assert.match(prompts.verify, /act that happened only in the bridge/u);
   assert.match(prompts.verify, /child should be able to explain/u);
   assert.match(prompts.verify, /bridge causes a decisive turn/u);
+  assert.match(prompts.verify, /Reject one repeated tableau/u);
 });
 
 test("story refinery JSON schema fixes the section and timed-cut counts", () => {
@@ -216,9 +310,15 @@ test("story refinery JSON schema fixes the section and timed-cut counts", () => 
   assert.equal(schema.properties.sections.minItems, 3);
   assert.equal(schema.properties.sections.maxItems, 3);
   assert.deepEqual(schema.properties.sections.items.properties.sectionId.enum, ["verse-1", "chorus-1", "chorus-2"]);
+  assert.ok(schema.properties.sections.items.properties.setting.enum.includes("community garden"));
+  assert.ok(schema.properties.sections.items.required.includes("setting"));
   assert.equal(schema.properties.beats.minItems, 3);
   assert.equal(schema.properties.beats.maxItems, 3);
   assert.deepEqual(schema.properties.beats.items.properties.cutIndex.enum, [1, 2, 3]);
+  assert.deepEqual(schema.properties.beats.items.required, ["cutIndex", "sectionId", "action", "meaning", "consequence", "setting", "composition", "staging"]);
+  assert.ok(schema.properties.beats.items.properties.setting.enum.includes("community garden"));
+  assert.ok(schema.properties.beats.items.properties.composition.enum.includes("wide establishing shot"));
+  assert.ok(schema.properties.beats.items.properties.staging.enum.includes("Yiniana left foreground, supporting person right midground"));
 });
 
 test("story refinery resumes the newest attempts for the same lyric source", () => {
@@ -255,7 +355,7 @@ test("proof selection chooses representative lyric cuts without duplicates", () 
 test("edit prompts anchor the illustrated character design, wardrobe, lyric, and story scene", () => {
   const prompt = buildCharacterEditPrompt({
     lyric: "Mercy turns the night to light",
-    sceneDescription: "Yiniana opens a lantern beside a rain-dark garden gate. She wears the white iridescent gown. The path shines after rain. Warm light rises through the mist.",
+    sceneDescription: "Yiniana opens a lantern beside a rain-dark garden gate. She wears a black gown. The path shines after rain. Warm light rises through the mist.",
     identityLocks: ["the exact face and facial proportions from the source image", "long black hair with the neon green streak"],
     wardrobe: WARDROBE,
     imageStyle: "hand-drawn storybook cartoon",
@@ -272,6 +372,8 @@ test("edit prompts anchor the illustrated character design, wardrobe, lyric, and
   assert.match(prompt, /Keep hands and props away from the face/u);
   assert.match(prompt, /high architectural collar/u);
   assert.match(prompt, /sheer structured nano-mesh cape/u);
+  assert.match(prompt, /wardrobe lock overrides any conflicting clothing detail/u);
+  assert.match(prompt, /Follow each named action and prop owner exactly/u);
   assert.match(prompt, /hand-drawn storybook cartoon/u);
   assert.doesNotMatch(prompt, /photorealistic music-video still/u);
   assert.throws(() => buildCharacterEditPrompt(), /lyric or scene/u);
@@ -320,11 +422,20 @@ test("dense scene prompts build one continuous illustrated story with a final-ch
   assert.match(prompt, /names every person who must appear/u);
   assert.match(prompt, /including the person receiving help, once and clearly in frame/u);
   assert.match(prompt, /never turn a lyric metaphor into a literal prop/u);
+  assert.match(prompt, /Keep every named story object with the person the current beat assigns it to/u);
   assert.match(prompt, /Describe every supporting person who appears with their own distinct hair and clothing/u);
   assert.match(prompt, /Yiniana alone has the black hair with green streak/u);
   assert.match(prompt, /Lyric walls are metaphors/u);
   assert.match(prompt, /stone wall, glowing angel/u);
-  assert.match(prompt, /accepted story arc/u);
+  assert.match(prompt, /current lyric cut and its accepted story beat are the visual anchor/u);
+  assert.match(prompt, /never preview an action before the cut that names it/u);
+  assert.match(prompt, /cast design defines stable appearance, not a permanent emotion or pose/u);
+  assert.match(prompt, /Do not make the protagonist act by default/u);
+  assert.match(prompt, /previous_prompt_1 and previous_prompt_2 only as novelty guards/u);
+  assert.match(prompt, /story props from an earlier scene do not travel with a character/u);
+  assert.match(prompt, /exact setting, composition, and staging named in the current story beat/u);
+  assert.match(prompt, /exact setting, composition, and staging named in the current story beat/u);
+  assert.match(prompt, /Her black headset does not mean that her gown or clothing is black/u);
   assert.match(prompt, /neon green streak/u);
   assert.match(prompt, /sheer structured nano-mesh cape/u);
   assert.match(prompt, /same visual motif changing meaning across repeated choruses/u);
@@ -339,11 +450,30 @@ test("vision motion prompt choreographs an image-grounded story action", () => {
     wardrobe: WARDROBE
   });
   assert.match(prompt, /Inspect the attached edited still/u);
+  assert.match(prompt, /attached still as the authoritative source for the current shot/u);
+  assert.match(prompt, /never preview or complete an action before the beat that names it/u);
+  assert.match(prompt, /earlier_motion_prompts only as novelty guards/u);
   assert.match(prompt, /accepted story beat/u);
   assert.match(prompt, /opening through middle to ending/u);
   assert.match(prompt, /make the result of the action visible/u);
   assert.match(prompt, /Do not give a menu/u);
   assert.match(prompt, /pearlescent white gown/u);
+});
+
+test("scene edits include only supporting characters named in the current scene prompt", () => {
+  const cast = [
+    { role: "Yiniana", design: "same identity" },
+    { role: "Elena (Supporting)", design: "short brown bob and beige coat" },
+    { role: "Marcus (Newcomer)", design: "curly dark hair and blue jacket" }
+  ];
+  assert.deepEqual(
+    namedSupportingCharacterDesigns(cast, "Marcus studies a map while Yiniana watches.").map(person => person.role),
+    ["Marcus (Newcomer)"]
+  );
+  assert.deepEqual(
+    namedSupportingCharacterDesigns(cast, "Elena welcomes Marcus beside Yiniana.").map(person => person.role),
+    ["Elena (Supporting)", "Marcus (Newcomer)"]
+  );
 });
 
 test("vision motion prompt guard rejects weak or singing-conflicting directions", () => {
@@ -679,8 +809,12 @@ test("Yiniana's Klein profile matches the recent four-step identity-reference wo
   assert.equal(profile.video.lipSync, false);
   assert.equal(profile.video.audioConditioning, "silent");
   assert.equal(profile.video.segmentTimeoutSeconds, 900);
-  assert.equal(profile.promptVersion, 26);
-  assert.equal(profile.story.maxAttempts, 7);
+  assert.equal(profile.promptVersion, 41);
+  assert.equal(profile.story.model, "qwen3.5:27b");
+  assert.equal(profile.motionModel, "qwen3.5:9b");
+  assert.equal(profile.story.maxAttempts, 16);
+  assert.equal(profile.story.vramRequiredMb, 24000);
+  assert.equal(profile.story.deviceId, "apple0");
   assert.match(profile.negativePrompt, /missing neon green hair streak/u);
   assert.match(profile.imageStyle, /hand-drawn 2D storybook cartoon/iu);
   assert.match(profile.wardrobe, /white iridescent high-collar gown with sheer mesh sleeves/u);
@@ -690,7 +824,9 @@ test("Yiniana's Klein profile matches the recent four-step identity-reference wo
 
 test("story, proof, and render examples are Pyash refineries that call the shared video module", async () => {
   const moduleText = await fs.readFile(path.join(HOUSE_ROOT, "module", "radio_video.pya"), "utf8");
+  const commandText = await fs.readFile(path.join(HOUSE_ROOT, "command", "yiniana_video.mjs"), "utf8");
   assert.match(moduleText, /radio\/command\/yiniana_video\.mjs/u);
+  assert.match(commandText, /profile\.story\?\.sceneModel \|\| profile\.motionModel/u);
   for (const [filename, operation] of [
     ["yiniana-radio-video-story.pya", "story plan"],
     ["yiniana-radio-video-proof.pya", "preview"],

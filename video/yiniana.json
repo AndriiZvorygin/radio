@@ -1,14 +1,16 @@
 {
   "character": "Yiniana",
-  "promptVersion": 26,
+  "promptVersion": 41,
   "presentationMode": "illustrated-story",
   "comfyModelRoot": "~/services/comfyui/comfyui/models",
   "identityImage": "~/Music/claudia/images/Yiniana_1360x752.png",
   "motionModel": "qwen3.5:9b",
   "story": {
-    "model": "qwen3.5:9b",
-    "maxAttempts": 7,
-    "interpretation": "The lyric nouns armor, stone, wall, barrier, crack, hole, rain of judgment, angel, and inner light are metaphors, never physical props or supernatural events. Invent a plausible everyday relationship and practical problem from the song's meaning. Show fear through guarded posture and social distance; show judgment through a person being avoided; show compassion through patient listening and a specific helpful act; show the friend later doing a specific helpful act for a newcomer. The lyric image of an angel means the friend's good character becoming clear through what they do. Keep daylight ordinary and consistent with the setting; never use glowing bodies, changing light, or weather as emotional effects. Do not reuse the lyric nouns as objects. Choose your own realistic setting and recurring object; do not follow a fixed storyboard. In the final chorus, name exactly what the friend does to help the newcomer, not only what they feel or explain.",
+    "model": "qwen3.5:27b",
+    "maxAttempts": 16,
+    "vramRequiredMb": 24000,
+    "deviceId": "apple0",
+    "interpretation": "The lyric nouns armor, stone, wall, barrier, crack, hole, rain of judgment, angel, and inner light are metaphors, never physical props or supernatural events. Invent a plausible everyday relationship and practical problem from the song's meaning. Show fear through guarded posture and social distance; show judgment through a person being avoided; show compassion through patient listening and a specific helpful act; show the friend later doing a specific helpful act for a newcomer. The lyric image of an angel means the friend's good character becoming clear through what they do. Keep daylight ordinary and consistent; never use glowing bodies or magical effects. Use a connected story across three to six distinct everyday locations; let a setting continue while the same event is unfolding, and change place only when the action naturally advances. Keep one location for all cuts in a song section; do not invent a new place for every cut or section. Vary shot composition, action, and character placement on every cut; no composition or staging repeats within the previous two cuts. Use previous prompts only as novelty guards while preserving cause and effect. Do not reuse lyric nouns as props. In the final chorus, name exactly what the friend does to help the newcomer.",
     "forbiddenVisuals": [
       "stone wall",
       "wall of stones",
