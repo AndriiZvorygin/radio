@@ -28,6 +28,7 @@ import {
   chooseProofCuts,
   collectComfyMedia,
   expandHomePath,
+  managedGpuWaitTimeoutMs,
   missingModelFiles,
   restoreComfyWidgetInputs,
   resolveVideoNegativePrompt,
@@ -259,7 +260,7 @@ async function runManagedComfyJob({ host, profileName, kind, prompt, timeoutSec 
       clientId: `slopcannon-${crypto.randomBytes(6).toString("hex")}`,
       timeoutSec
     },
-    timeoutMs: (timeoutSec + 120) * 1000
+    timeoutMs: managedGpuWaitTimeoutMs(timeoutSec)
   });
   return result?.history || result;
 }

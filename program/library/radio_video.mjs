@@ -24,6 +24,14 @@ export function buildComfyInputUploadSpec(kind = "image", subfolder = "radio-vid
   };
 }
 
+export function managedGpuWaitTimeoutMs(timeoutSec) {
+  const duration = Number(timeoutSec);
+  if (!Number.isFinite(duration) || duration <= 0) {
+    throw new Error("managed GPU wait timeout requires a positive job timeout in seconds");
+  }
+  return Math.max(3600000, Math.ceil(duration + 120) * 1000);
+}
+
 export function buildVideoTimeline(cuts = [], durationSeconds) {
   const duration = Number(durationSeconds);
   if (!Number.isFinite(duration) || duration <= 0) {

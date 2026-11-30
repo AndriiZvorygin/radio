@@ -21,6 +21,7 @@ import {
   chooseProofCuts,
   collectComfyMedia,
   expandHomePath,
+  managedGpuWaitTimeoutMs,
   missingModelFiles,
   restoreComfyWidgetInputs,
   resolveVideoNegativePrompt,
@@ -615,6 +616,13 @@ test("Comfy SaveVideo outputs stored under images are recognized as videos", () 
 test("home-relative configuration paths are expanded", () => {
   assert.equal(expandHomePath("~/Downloads/yiniana.png", "/home/example"), "/home/example/Downloads/yiniana.png");
   assert.equal(expandHomePath("/tmp/yiniana.png", "/home/example"), "/tmp/yiniana.png");
+});
+
+test("managed GPU polling leaves time for queued work beyond its execution timeout", () => {
+  assert.equal(managedGpuWaitTimeoutMs(900), 3600000);
+  assert.equal(managedGpuWaitTimeoutMs(5400), 5520000);
+  assert.throws(() => managedGpuWaitTimeoutMs(0), /positive job timeout/u);
+  assert.throws(() => managedGpuWaitTimeoutMs(Number.NaN), /positive job timeout/u);
 });
 
 test("ComfyUI audio uploads use the supported image-input endpoint and field", () => {
