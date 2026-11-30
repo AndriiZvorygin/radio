@@ -22,6 +22,7 @@ import {
   expandHomePath,
   missingModelFiles,
   restoreComfyWidgetInputs,
+  resolveVideoNegativePrompt,
   validateMotionPrompt
 } from "../program/library/radio_video.mjs";
 
@@ -292,6 +293,15 @@ test("LTX scene graph takes the aligned audio interval and first frame", () => {
   assert.equal(graph["419"].inputs.text, "captions");
   assert.equal(graph["453"].inputs.format, "mp4");
   assert.throws(() => buildLtxScenePromptGraph(base, { audioName: "song.mp3", imageName: "", startTimeSeconds: 0, durationSeconds: 1, positivePrompt: "scene", filenamePrefix: "out" }), /audio and first-frame/u);
+});
+
+test("LTX video negative prompt prefers its own override and falls back to the profile lock list", () => {
+  assert.equal(resolveVideoNegativePrompt({
+    video: { negativePrompt: "video override" },
+    negativePrompt: "shared profile prompt"
+  }), "video override");
+  assert.equal(resolveVideoNegativePrompt({ negativePrompt: "extra fingers, malformed hands" }), "extra fingers, malformed hands");
+  assert.equal(resolveVideoNegativePrompt({}), "");
 });
 
 test("model file checks reject missing and empty downloads", async () => {

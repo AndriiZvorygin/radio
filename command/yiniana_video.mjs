@@ -29,6 +29,7 @@ import {
   expandHomePath,
   missingModelFiles,
   restoreComfyWidgetInputs,
+  resolveVideoNegativePrompt,
   validateMotionPrompt
 } from "../program/library/radio_video.mjs";
 
@@ -706,7 +707,7 @@ async function runFullRender({ songId, profile, workflowPrompt, scenePrompts, as
         startTimeSeconds: 0,
         durationSeconds: timeline[0].sourceStart,
         positivePrompt,
-        negativePrompt: profile.video.negativePrompt,
+        negativePrompt: resolveVideoNegativePrompt(profile),
         filenamePrefix: `slopcannon/${runKey}/clip-intro`
       });
       const result = await runManagedComfyJob({
@@ -734,7 +735,7 @@ async function runFullRender({ songId, profile, workflowPrompt, scenePrompts, as
         startTimeSeconds: cut.sourceStart,
         durationSeconds: cut.sourceDuration,
         positivePrompt: videoPromptByCut.get(cut.index),
-        negativePrompt: profile.video.negativePrompt,
+        negativePrompt: resolveVideoNegativePrompt(profile),
         filenamePrefix: `slopcannon/${runKey}/clip-${String(cut.index).padStart(3, "0")}`
       });
       const result = await runManagedComfyJob({

@@ -449,6 +449,10 @@ export function buildLtxScenePromptGraph(workflowPrompt, {
   return graph;
 }
 
+export function resolveVideoNegativePrompt(profile = {}) {
+  return String(profile?.video?.negativePrompt ?? profile?.negativePrompt ?? "").trim();
+}
+
 export async function missingModelFiles(modelRoot, required = {}) {
   const missing = [];
   for (const [folder, names] of Object.entries(required)) {
