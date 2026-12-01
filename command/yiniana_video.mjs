@@ -297,21 +297,86 @@ function managerUrl(host) {
 }
 
 async function runManagedComfyJob({ host, profileName, kind, prompt, timeoutSec = 1800 }) {
-  const result = await submitManagedGpuJob({
-    runtimeName: "comfyui",
-    profileName,
-    providerUrl: host,
-    managerUrl: managerUrl(host),
-    ...(process.env.PYA_GPU_HOST_ID ? { targetHostId: process.env.PYA_GPU_HOST_ID } : {}),
-    jobSpec: {
-      kind,
-      prompt,
-      clientId: `slopcannon-${crypto.randomBytes(6).toString("hex")}`,
-      timeoutSec
-    },
-    timeoutMs: managedGpuWaitTimeoutMs(timeoutSec)
-  });
-  return result?.history || result;
+  try {
+    const result = await submitManagedGpuJob({
+      runtimeName: "comfyui",
+      profileName,
+      providerUrl: host,
+      managerUrl: managerUrl(host),
+      ...(process.env.PYA_GPU_HOST_ID ? { targetHostId: process.env.PYA_GPU_HOST_ID } : {}),
+      jobSpec: {
+        kind,
+        prompt,
+        clientId: `slopcannon-${crypto.randomBytes(6).toString("hex")}`,
+        timeoutSec
+      },
+      timeoutMs: managedGpuWaitTimeoutMs(timeoutSec)
+    });
+    return result?.history || result;
+  } catch (error) {
+    if (!/timed out/iu.test(String(error?.message ?? error))) throw error;
+    return waitForComfyPromptHistory({ host, prompt, timeoutSec });
+  }
+}
+
+function comfyGraphFromTuple(value) {
+  return Array.isArray(value) && value[2] && typeof value[2] === "object" ? value[2] : {};
+}
+
+function comfySavePrefix(graph) {
+  const saver = Object.values(graph ?? {}).find(node => node?.class_type === "SaveVideo");
+  return String(saver?.inputs?.filename_prefix ?? "").trim();
+}
+
+function comfyHistoryMatchesPrefix(entry, expectedPrefix) {
+  return comfySavePrefix(comfyGraphFromTuple(entry?.prompt)) === expectedPrefix;
+}
+
+async function waitForComfyPromptHistory({ host, prompt, timeoutSec }) {
+  const expectedPrefix = comfySavePrefix(prompt);
+  if (!expectedPrefix) throw new Error("timed-out ComfyUI job has no SaveVideo filename prefix to recover");
+  const deadline = Date.now() + Math.max(600000, (Number(timeoutSec) || 900) * 2000);
+  let promptId = "";
+  let lastReadError = "";
+
+  while (Date.now() < deadline) {
+    try {
+      if (!promptId) {
+        const queueResponse = await fetch(`${host}/queue`, { signal: AbortSignal.timeout(15000) });
+        if (!queueResponse.ok) throw new Error(`ComfyUI queue read failed (${queueResponse.status})`);
+        const queue = await queueResponse.json();
+        const queued = [...(queue.queue_running ?? []), ...(queue.queue_pending ?? [])]
+          .find(row => comfySavePrefix(comfyGraphFromTuple(row)) === expectedPrefix);
+        if (queued) promptId = String(queued[1] ?? "");
+      }
+
+      let entry = null;
+      if (promptId) {
+        const response = await fetch(`${host}/history/${encodeURIComponent(promptId)}`, { signal: AbortSignal.timeout(15000) });
+        if (!response.ok) throw new Error(`ComfyUI history read failed (${response.status})`);
+        const history = await response.json();
+        entry = history[promptId] ?? null;
+      } else {
+        const response = await fetch(`${host}/history?max_items=50`, { signal: AbortSignal.timeout(30000) });
+        if (!response.ok) throw new Error(`ComfyUI history read failed (${response.status})`);
+        const history = await response.json();
+        entry = Object.values(history).find(value => comfyHistoryMatchesPrefix(value, expectedPrefix)) ?? null;
+        if (entry) promptId = String(entry.prompt?.[1] ?? "");
+      }
+
+      if (entry?.status?.completed) {
+        if (String(entry.status.status_str ?? "").toLowerCase() === "success") return entry;
+        throw new Error(`ComfyUI job ${expectedPrefix} completed with status ${entry.status.status_str || "unknown"}`);
+      }
+      lastReadError = "";
+    } catch (readError) {
+      if (/completed with status/iu.test(String(readError?.message ?? ""))) throw readError;
+      lastReadError = String(readError?.message ?? readError);
+    }
+    await new Promise(resolve => setTimeout(resolve, 5000));
+  }
+
+  throw new Error(`timed-out ComfyUI job ${expectedPrefix} did not finish within the recovery window${lastReadError ? `; last read error: ${lastReadError}` : ""}`);
 }
 
 async function downloadComfyOutput(host, media, outputPath) {
