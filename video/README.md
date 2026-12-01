@@ -1,51 +1,46 @@
-# Radio music video profile
+# SLOPCANNON profile
 
-`yiniana.json` is the tracked SLOPCANNON profile. It keeps the existing
-Krea2 Turbo 46 image as Yiniana's single identity reference, uses the installed
-`image_qwen_image_edit_2511_int8` workflow for scene edits, and uses the
-installed LTX 2.5 image-and-audio workflow for video clips. Recent Flux2 Klein
-PNG prompt metadata in `~/Downloads` establishes her recurring outfit as a
-structured pearlescent iridescent white gown with a high architectural collar,
-long fitted sheer nano-mesh sleeves, sharp seams, and a sheer structured cape. The
-profile keeps those details consistent across scenes. For each edit, Image 1 is
-`~/Music/claudia/images/Yiniana_1360x752.png` and Image 2 is the original Krea2
-high-resolution identity portrait. Image 1 provides the starting subject
-face, hair, accessories, and pose; the written scene prompt tells Qwen Image
-Edit to build the environment around her. Image 2 reinforces her face and
-signature accessories. The prompt keeps her in a waist-up or closer frame, with
-her face sharp and prominent while changing the scene, lighting, and wardrobe.
-The edit profile uses Qwen Image Edit 2511's 40-step, CFG 4 base-model pass with
-the Lightning LoRA disabled. This takes longer than the 4-step turbo mode, but
-the first turbo proof was too soft to preserve her facial details. Proof mode
-renders one representative still first so her identity can be checked before
-the full set of scenes is edited.
-After each scene still is edited, `qwen3.5:9b` examines that actual image plus
-the current and neighboring lyrics and scene plan. It writes a specific
-beginning-to-end action sequence and camera move grounded in visible objects.
-That vision request and every image/video inference go through Housekeeper.
-LTX receives the scene-specific motion prompt and one singing instruction:
-“The woman opens her mouth and sings in sync with the supplied song audio.”
-Its motion plan is saved beside the image and video prompts in the storyboard.
-If the first aligned lyric begins after the audio starts, LTX renders a separate
-instrumental intro clip without the singing cue, then begins the first lyric
-clip at its aligned timestamp.
+`yiniana.json` configures the music-video pipeline. Yiniana's 16:9 identity
+reference is `~/Music/claudia/images/Yiniana_1360x752.png`. Scene direction is
+edited from a neutral canvas, with the identity portrait supplied as a separate
+reference only when the plan places Yiniana in that scene. This is meant to
+anchor her recognizable face, natural skin tone, long black hair, neon-green
+streak, indigo-blue eye-shaped clip, black headset microphone, and clothing.
+Cutaway scenes omit the portrait reference completely.
 
-Generated material stays under the ignored `artifacts/radio-video/` directory.
-The workflow runs in two deliberate phases so the character can be reviewed
-before the full song is rendered:
+The wardrobe follows prompt metadata from recent Flux2 Klein images in
+`~/Downloads`: a structured pearlescent iridescent white gown with a high
+architectural collar, long fitted sheer nano-mesh sleeves, and a sheer
+structured nano-mesh cape. Keep these clothing cues stable when Yiniana appears.
+
+The current image editor is the four-step FIBO2 Edit Turbo ComfyUI workflow.
+The video backend is the installed LTX 2.5 Image Audio to Video workflow. Story
+planning uses Qwen3.8 27B Q4 through GPU Housekeeper on the RTX 3090 with a
+20 GB VRAM reservation. It first translates the lyrics into a plain-language
+meaning map, compares single-throughline, linked-vignette, and ensemble story
+concepts, then builds a compact causal foundation from the model's recommended
+form. It writes the treatment one lyric section at a time, independently reviews the complete arc for lyric
+comprehension and meaningful novelty, then plans one timed beat per request in
+lyric order. The story planner receives the teaching card's training sentence
+and progression without its suggested scene imagery. Qwen3.5 9B remains the
+image-aware motion writer. The model
+chooses the story form, cast, settings, and actions that best explain the
+lyrics. Yiniana is optional and may occupy less than two-thirds of lyric
+duration, with no minimum presence. Each accepted lyric plan groups
+adjacent cuts into scene intervals no longer than 12 seconds. Qwen 3.5 9B reads
+each edited still and writes image-grounded motion for that scene. Lip-sync
+remains optional by scene; the main goal is to make the song's meaning visible.
+All text, image, and video model work runs through GPU Housekeeper.
+
+Run proof first, inspect the frames, then run the full video from the pyash
+root:
 
 ```sh
-# from the pyash root: run the proof refinery and render three representative stills
 node command/run_pya_program.mjs world/house/radio/examples/yiniana-radio-video-proof.pya
-
-# after reviewing those stills: run the full-render refinery
 node command/run_pya_program.mjs world/house/radio/examples/yiniana-radio-video.pya
 ```
 
-ComfyUI must have the diffusion model, text encoder, and VAE named in the
-profile before the proof stage can submit a managed GPU job. The original
-aligned lyric SRT is read beside the radio catalogue; it is not regenerated.
-
-The Pyash examples `examples/yiniana-radio-video-proof.pya` and
-`examples/yiniana-radio-video.pya` call the same thin command through
-`module/radio_video.pya`.
+The proof and full-render artifacts are stored under the ignored
+`artifacts/radio-video/<song-id>/<run-key>/` directory. The final edit of the
+aligned karaoke captions uses the original radio SRT and does not retime or
+regenerate the lyrics.

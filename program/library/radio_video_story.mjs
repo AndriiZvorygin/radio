@@ -48,7 +48,7 @@ function supportingCastMember(plan) {
 
 function castFirstName(person) {
   const role = String(person?.role ?? "").trim();
-  const generic = new Set(["friend", "guarded", "guest", "neighbor", "newcomer", "person", "stranger", "supporting", "visitor"]);
+  const generic = new Set(["friend", "guarded", "guest", "lead", "neighbor", "newcomer", "person", "protagonist", "stranger", "supporting", "visitor"]);
   const first = role.match(/^([\p{Lu}][\p{L}'’-]+)\b/u)?.[1] ?? "";
   return first && !generic.has(normalizeWords(first)) ? normalizeWords(first) : "";
 }
@@ -90,6 +90,15 @@ const STORY_STAGING_OPTIONS = Object.freeze([
 ]);
 
 const COMPASSION_ACTION = /\b(?:help(?:s|ed|ing)?|assist(?:s|ed|ing)?|offer(?:s|ed|ing)?|welcom(?:e|es|ed|ing)|invit(?:e|es|ed|ing)|listen(?:s|ed|ing)?|comfort(?:s|ed|ing)?|protect(?:s|ed|ing)?|guid(?:e|es|ed|ing)|lead(?:s|ed|ing)?|greet(?:s|ed|ing)?|pick(?:s|ed|ing)? up|repair(?:s|ed|ing)?|give(?:s|n|ing)?|take(?:s|n|ing)?|reach(?:es|ed|ing)? out|car(?:ry|ries|ried|rying)|bring(?:s|ing)?|lift(?:s|ed|ing)?|place(?:s|d|ing)?)\b/iu;
+const PRACTICAL_HELP_ACTION = /\b(?:carry|carries|carried|carrying|lift|lifts|lifted|lifting|steady|steadies|steadied|steadying|catch|catches|caught|catching|hold|holds|held|holding|pick(?:s|ed|ing)? up|gather(?:s|ed|ing)?|hand(?:s|ed|ing)?|extend(?:s|ed|ing)?|push(?:es|ed|ing)?|pull(?:s|ed|ing)?|repair(?:s|ed|ing)?|fix(?:es|ed|ing)?|open(?:s|ed|ing)?|walk(?:s|ed|ing)? with)\b/iu;
+
+function personPerformsPracticalHelp(value, firstName) {
+  const name = String(firstName ?? "").trim().replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  if (!name) return false;
+  const actorAction = new RegExp(`\\b${name}\\b(?:\\s+[\\p{L}\\p{N}'’-]+){0,5}\\s+${PRACTICAL_HELP_ACTION.source}`, "iu");
+  const takeTarget = new RegExp(`\\b${name}\\b(?:\\s+[\\p{L}\\p{N}'’-]+){0,5}\\s+\\b(?:take|takes|took|taking)\\b(?:\\s+[\\p{L}\\p{N}'’-]+){0,4}\\s+\\b(?:bag|bicycle|bike|wheel|groceries|box|boxes|cart|door|crate|suitcase|backpack|duffel|umbrella)\\b`, "iu");
+  return String(value ?? "").split(/(?<=[.!?;])\s+|[\n;]/u).some(sentence => actorAction.test(sentence) || takeTarget.test(sentence));
+}
 const COMPASSION_RECIPIENT = /\b(?:newcomer|stranger|neighbor|another person|someone|others?|new (?:resident|neighbor|woman|man|person|mother|family)|young (?:woman|mother)|elder(?:ly)?(?: resident)?|resident|mother|child|kid|boy|girl|guest|visitor|lost person)\b/iu;
 
 export function parseLyricSections(text = "") {
@@ -191,14 +200,15 @@ export function buildNarrativeStoryPrompts({ character = "Yiniana", style = "", 
       "The song is the soundtrack. The protagonist acts inside the story and never performs or lip-syncs to camera.",
       `The lead is the same adult woman throughout the film. Keep her visually recognizable with these simple signature cues: ${identity}. Never redesign her as a child or teenager.`,
       `Use this art direction: ${styleText}. Prefer clear silhouettes and simple faces over fine facial detail.`,
-      "Include Yiniana, one stable guarded supporting person, and one named adult newcomer. Do not make the newcomer a child, teenager, or minor. Keep each identity consistent from first appearance to outro. Put the newcomer in cast under the exact role format 'FirstName (Newcomer)'. The supporting person and newcomer must both have a cast entry with stable hair and clothing cues so an illustrator can draw each exact person across the film.",
+      "Include Yiniana, one stable guarded supporting person, and one named adult newcomer. Do not make the newcomer a child, teenager, or minor. Keep each identity consistent from first appearance to outro. Put Yiniana in cast under the exact role format 'Yiniana (Lead Protagonist)', the newcomer under 'FirstName (Newcomer)', and the guarded friend under 'FirstName (Supporting Person)'. The supporting person and newcomer must both have a cast entry with stable hair and clothing cues so an illustrator can draw each exact person across the film.",
       "The supporting person is the only guarded person at the start. Yiniana is calm, observant, and patient; do not make her afraid, angry, or socially isolated. State one ordinary, child-understandable social fear cause in a required fearCause field, beginning with the supporting person's cast name. Explain why that person finds interacting with people difficult, not why an object is frightening. Name a concrete everyday clue in fearCause and repeat that clue in the opening verse's entry or timed beat. For example: 'Elena has just moved in, carries moving boxes, and does not know whether the neighbors will welcome her.' Never make the person afraid of boxes or another prop itself; the prop is evidence of her situation. Yiniana responds without judging. Keep the cause gentle and everyday, not trauma or danger.",
-      "Use exactly one adult newcomer. The bridge introduces this named person's visible need but does not solve it; the final chorus shows the same newcomer receiving a specific physical helpful action initiated by the supporting person, such as carrying their bag or helping with a stuck bicycle. Do not resolve the need by pointing, gesturing, or giving directions alone. Do not invent a child separated from a caregiver, a second newcomer, or a duplicate rescue. The outro may show the same people sharing the result, but introduces no new problem.",
+      "Use exactly one adult newcomer. The bridge introduces this named person's visible need but leaves it completely unresolved: the supporting person may notice, hesitate, and decide to help, but nobody touches the newcomer or their belongings, steadies or catches anything for them, carries anything, or otherwise helps before the final chorus. Save the first concrete helpful action for the final chorus, where the supporting person initiates a specific physical act such as carrying their bag or helping with a stuck bicycle. Do not resolve the need by pointing, gesturing, or giving directions alone. Do not invent a child separated from a caregiver, a second newcomer, or a duplicate rescue. The outro may show the same people sharing the result, but introduces no new problem.",
       "Teach the song's central idea through visible cause and effect a child can understand: someone notices another person's fear without judging, listens, offers practical help, and gives them room to choose trust. The supporting person must learn this and carry the compassion forward in the final chorus. Do not preach with captions.",
+      `Visual lead contract: ${character} is the central protagonist, stays clearly visible and emotionally active in every section, and is never hidden or reduced to a background extra. Name ${character} in at least one timed beat action or consequence in every section. In the final chorus sequence, include a beat that names ${character} watching the same named friend and newcomer; the friend's concrete help may be shown in that beat or another beat in the same section. Keep the friend and newcomer clearly visible too, so the act reads at a glance.`,
       "Treat lyric imagery as figurative language. Turn each line's meaning into a human choice and its consequence; do not copy its nouns into the frame or make a poetic phrase happen literally.",
       forbiddenInstruction,
       "Build one continuous story across the song. Give every section a dramatic job based on its lyrics. Early sections establish the people and their emotional distance; the first chorus earns only a small change in trust; later verses and choruses widen the connection through repeated practice; the bridge is the supporting person's decisive choice; the final chorus shows that person initiating compassion toward someone else and earns the largest change; the outro resolves the story with a small, memorable action. The relationship must not reach its final state before the bridge.",
-      `Finale contract for ${finalChorusId}: its section turn must state the supporting person's specific helpful action and name the newcomer receiving it; its exitState must show what changed for that newcomer. At least one beat in ${finalChorusId} must show that action directly. Yiniana may witness, but the supporting person must initiate and carry the lesson.`,
+      `Finale contract for ${finalChorusId}: its section turn must state the named supporting person's specific physical helpful action and name the newcomer receiving it; its exitState must show what changed for that newcomer. At least one beat in ${finalChorusId} must name the supporting person, the same newcomer, and show that action directly. Yiniana may witness, but the supporting person must initiate and carry the lesson.`,
       storyInterpretation ? `Interpretation rules for this song: ${storyInterpretation}` : "Treat abstract lyric images as metaphors for human feelings and choices. Do not make them literal props, creatures, or supernatural effects. Physical changes must follow a visible, plausible action by a character.",
       `Keep the cast and visual style stable, but do not keep returning to one background. Move the continuous story through ${minLocations} to ${maxLocations} distinct, plausible everyday locations chosen to fit the actions and lyrics. For this story, begin in an apartment lobby where the supporting person's fear cause is visible; use a community garden for the relationship to grow; move the bridge and final-chorus newcomer episode to a third fitting place such as a residential sidewalk; let the outro resolve in one of these existing places. Choose one canonical setting for each song section first, then copy that exact setting to every beat in the section. Adjacent sections may share a setting when the same event or episode continues. Change location only when the story advances to a new place, and make that move follow the action rather than novelty for its own sake. Use each location for a connected stretch of the story; do not invent a new place for every section or cut, and do not turn the story into a travelogue. Every setting must use one exact canonical label from the schema's location enum; never rename the same place to fake novelty. Every composition and staging must use one exact canonical label from its enum and differ from both preceding cuts. Use previous prompts only as novelty guards: each new beat must differ from the previous two in action, composition, and character placement while preserving cause and effect. Available setting labels: ${STORY_SETTING_OPTIONS.join(", ")}. Available composition labels: ${STORY_COMPOSITION_OPTIONS.join(", ")}. Available staging labels: ${STORY_STAGING_OPTIONS.join("; ")}. Avoid weapons, battles, political or religious spectacle, literal body interiors, gore, visible words, magical transformations, supernatural beings, and random new characters.`,
       "Return exactly one JSON object with this shape: {\"lesson\":\"...\",\"logline\":\"...\",\"fearCause\":\"...\",\"cast\":[{\"role\":\"...\",\"design\":\"...\"}],\"motifs\":[\"...\"],\"sections\":[{\"sectionId\":\"...\",\"setting\":\"...\",\"dramaticJob\":\"...\",\"entryState\":\"...\",\"turn\":\"...\",\"exitState\":\"...\",\"visualPayoff\":\"...\"}],\"finalChorusPayoff\":\"...\",\"beats\":[{\"cutIndex\":1,\"sectionId\":\"...\",\"action\":\"...\",\"meaning\":\"...\",\"consequence\":\"...\",\"setting\":\"...\",\"composition\":\"...\",\"staging\":\"...\"}] }.",
@@ -211,11 +221,12 @@ export function buildNarrativeStoryPrompts({ character = "Yiniana", style = "", 
       "You are a strict editor evaluating a proposed story plan for an educational lyric video.",
       "Judge whether the story teaches the supplied song's central idea through understandable actions, follows one continuous cause-and-effect arc, and uses each lyric section for its intended dramatic progression.",
       "Check especially that early choruses establish the repeated visual motif, later choruses advance it, the bridge causes a decisive turn, the final chorus has a larger and earned payoff, and the outro resolves the story.",
-      "The lead must remain the same adult woman. Reject a barrier that disappears by magic or an ending where only Yiniana has changed: the guarded supporting person must independently show compassion to someone else in the final chorus.",
-      "Reject a fearCause that only restates an emotion such as 'he is afraid of strangers' or names a feared prop such as moving boxes. It must name the guarded supporting person, give that person a plain social reason a child can understand, and show a concrete clue from fearCause in the opening verse's entry or timed beat. Do not give the newcomer's situation to the guarded person. Reject a newcomer who is a child or minor, lacks a personal name in the cast role or repeatable visual design, or is not named the same way in the bridge and final chorus. Reject a finale solved only by pointing or giving directions; require a concrete practical act. No captions, dialogue, trauma, or danger.",
-      "Check role clarity: Yiniana begins calm and attentive; the supporting person alone is guarded. The same newcomer must appear in the bridge and final chorus. The bridge introduces their need without resolving it, and the final chorus resolves it through the supporting person's action. Reject extra newcomers or repeated rescues.",
-      "Reject dialogue cues, repeated actions that do not advance the relationship, or a final chorus that only describes feelings. The last chorus must name a physical act by the supporting person and identify the person helped. The supporting person's cast design must specify both hair and a clothing item so the same character can be drawn consistently.",
-      "Check that the final chorus itself shows the supporting person helping a named newcomer in both its section turn and at least one timed beat; an act that happened only in the bridge does not satisfy the finale.",
+      `Role contract: ${character} is the same adult woman and visual lead, and should remain part of the visual story, including as a witness in the finale. The guarded supporting person—not Yiniana—must perform the physical help for the same named newcomer in the final chorus. Judge the actor from the section turn and beat action fields; staging labels only say where characters stand. Yiniana may be visible in any part of the frame and that does not transfer the supporting person's act to her or reduce the supporting person's agency. A clearly named practical act such as the supporting person lifting and carrying the newcomer's bag is the required payoff even when the act is small and silent. Do not require Yiniana to disappear from the frame.`,
+      `Visual lead check: ${character} must remain easy to see and must have an action or consequence named in every section; a frame may keep her beside or watching the friend. In at least one final-chorus beat, she should explicitly watch the same named friend and newcomer; the specific helpful action may appear in that beat or another beat of the same chorus. This witness role reinforces the protagonist's lesson and is not a role violation. Do not reject her presence, foreground placement, or visual prominence; reject only if the action text makes her perform the friend's physical help.`,
+      "Reject a fearCause that only restates an emotion such as 'he is afraid of strangers' or says the person fears a prop. It must name the guarded supporting person, give that person a plain social reason a child can understand, and show a concrete clue from fearCause in the opening verse's entry or timed beat. Moving boxes can be evidence that a person recently moved; do not treat them as the feared object when the stated fear is whether neighbors will welcome them. Do not give the newcomer's situation to the guarded person. Reject a newcomer who is a child or minor, lacks a personal name in the cast role or repeatable visual design, or is not named the same way in the bridge and final chorus. Reject a finale solved only by pointing or giving directions; require a concrete practical act. No captions, dialogue, trauma, or danger.",
+      "Check role clarity: Yiniana begins calm and attentive; the supporting person alone is guarded. The same newcomer must appear in the bridge and final chorus. The bridge introduces their need without resolving it: no touching the newcomer or belongings, steadying/catching objects, carrying, or other practical help occurs before the final chorus. The final chorus resolves it through the supporting person's action. Reject extra newcomers or repeated rescues.",
+      "Reject dialogue cues, repeated actions that do not advance the relationship, or a final chorus that only describes feelings. A negative statement such as 'without dialogue' or 'without needing to speak' is not a dialogue cue; reject only actions that depend on spoken words. The last chorus must name a physical act by the supporting person and identify the person helped. The supporting person's cast design must specify both hair and a clothing item so the same character can be drawn consistently.",
+      "Check that the final chorus itself names the supporting person and the newcomer and shows the supporting person's specific physical help in both its section turn and at least one timed beat; an act that happened only in the bridge does not satisfy the finale. A separate timed beat in that same chorus may show Yiniana watching the named friend and newcomer. Carrying a named newcomer's grocery bag is a valid concrete act. Do not transfer this act to Yiniana or reject it because she observes or is visible in the frame.",
       `Check visual novelty: every setting, shot composition, and staging layout must exactly match a canonical label in the schema. Every song section must declare one canonical setting, and every beat in that section must copy it exactly; adjacent sections may continue the same location when the event or episode continues. Require between ${minLocations} and ${maxLocations} distinct settings overall. Each beat's action, composition, and character placement must differ from the prior two. Setting changes must follow the story action, not arbitrary novelty. Reject relabeled synonyms for the same place. Reject a travelogue that changes place every cut or invents a new place for every section without a story reason. Reject one repeated tableau with only small prop or gesture changes.`,
       "Treat the lyric's concrete images as metaphors unless the source clearly describes an ordinary physical event. Reject a wall, armor, angel, glowing body, or weather effect used as a literal stand-in for the emotion.",
       storyInterpretation ? `Apply these interpretation rules when judging the candidate: ${storyInterpretation}` : "Reject literal supernatural beings, magical setting changes, or any physical change without a visible character action.",
@@ -349,7 +360,7 @@ export function buildNarrativeStoryRefineryFeedback(lastAttempt, sectionedCuts =
   ].filter(Boolean).join("\n");
 }
 
-export function validateNarrativeStoryPlan(plan, sectionedCuts = [], { forbiddenVisuals = [] } = {}) {
+export function validateNarrativeStoryPlan(plan, sectionedCuts = [], { forbiddenVisuals = [], character = "Yiniana" } = {}) {
   const errors = [];
   if (!plan || typeof plan !== "object" || Array.isArray(plan)) return ["story plan must be a JSON object"];
   for (const field of ["lesson", "logline", "fearCause", "finalChorusPayoff"]) {
@@ -393,11 +404,14 @@ export function validateNarrativeStoryPlan(plan, sectionedCuts = [], { forbidden
   ].join(" "));
   const namedCastWords = (Array.isArray(plan.cast) ? plan.cast : []).map(castFirstName).filter(Boolean);
   const genericCauseWords = new Set([
-    ..."supporting person character neighbor neighbors afraid fear fearing feeling feels feel being judge judges judging judged judgment criticized criticizing criticism worry worries worried about because the a an and or of with for from into someone people others strangers cause reason that this their her his they them does do not is are was were".split(" "),
+    ..."supporting person character neighbor neighbors afraid fear fearing feeling feels feel being judge judges judging judged judgment criticized criticizing criticism worry worries worried about because the a an and or of with for from into someone people others strangers cause reason that this their her his they them does do not is are was were just many several whether know".split(" "),
     ...namedCastWords
   ]);
   const causeCueWords = normalizeWords(plan.fearCause).split(" ").filter(word => word.length > 3 && !genericCauseWords.has(word));
-  if (causeCueWords.length && !causeCueWords.some(word => openingText.includes(word))) {
+  const openingWords = new Set(normalizeWords(openingText).split(" "));
+  const cueIsVisible = word => openingWords.has(word)
+    || openingWords.has(word.replace(/(?:ies|es|s)$/u, match => match === "ies" ? "y" : ""));
+  if (causeCueWords.length && !causeCueWords.some(cueIsVisible)) {
     errors.push("the opening verse must visibly establish at least one concrete clue named in fearCause");
   }
   if (!Array.isArray(plan.motifs) || plan.motifs.length < 2 || plan.motifs.length > 5) {
@@ -518,7 +532,16 @@ export function validateNarrativeStoryPlan(plan, sectionedCuts = [], { forbidden
     const phrase = normalizeWords(forbidden);
     if (phrase && visualDescription.includes(phrase)) errors.push(`story plan literalizes a forbidden image: ${forbidden}`);
   }
-  if (/\b(?:speaks?|says?|talks?|explains?|tells?|asks?|dialogue)\b/iu.test(visualDescription)) {
+  const rawVisualFields = [
+    ...(Array.isArray(plan.cast) ? plan.cast.map(item => item?.design) : []),
+    ...(Array.isArray(plan.motifs) ? plan.motifs : []),
+    ...(Array.isArray(plan.sections) ? plan.sections.flatMap(section => [section?.dramaticJob, section?.entryState, section?.turn, section?.exitState, section?.visualPayoff]) : []),
+    ...(Array.isArray(plan.beats) ? plan.beats.flatMap(beat => [beat?.action, beat?.consequence]) : [])
+  ];
+  const nonverbalCues = /\b(?:speak(?:s|ing)?|talk(?:s|ing)?|whisper(?:s|ing)?|explain(?:s|ing)?|tell(?:s|ing)?|ask(?:s|ed|ing)?|say(?:s|ing)?|said|dialogue|conversation|speech)\b/iu;
+  const negatedNonverbalCue = /\b(?:without|no|never|avoid|not)\s+(?:(?:any|the)\s+)?(?:(?:need|needing)\s+to\s+|(?:being|having been)\s+)?(?:dialogue|conversation|speech|words|speak(?:s|ing)?|talk(?:s|ing)?|whisper(?:s|ing)?|explain(?:s|ing)?|tell(?:s|ing)?|ask(?:s|ed|ing)?|say(?:s|ing)?|said)\b/giu;
+  const dialogueCheckText = rawVisualFields.map(value => String(value ?? "").replace(negatedNonverbalCue, " ")).join(" ");
+  if (nonverbalCues.test(dialogueCheckText)) {
     errors.push("story action must stay nonverbal; remove dialogue cues so the action carries the lesson");
   }
 
@@ -528,9 +551,20 @@ export function validateNarrativeStoryPlan(plan, sectionedCuts = [], { forbidden
     const prior = choruses.at(-2);
     const newcomer = namedCastRole(plan, /\b(?:newcomer|visitor|guest|stranger)\b/iu);
     const newcomerName = castFirstName(newcomer);
+    const supportingName = castFirstName(supportingCastMember(plan));
     const bridge = (plan.sections ?? []).find(section => /bridge/iu.test(String(section?.sectionId ?? "")));
     if (bridge && newcomerName && !textNamesPerson(bridge.entryState, newcomerName)) {
       errors.push("the bridge must introduce the named newcomer from the cast");
+    }
+    if (bridge && newcomerName && supportingName) {
+      const bridgeText = [
+        bridge.dramaticJob, bridge.entryState, bridge.turn, bridge.exitState, bridge.visualPayoff,
+        ...(plan.beats ?? []).filter(beat => beat?.sectionId === bridge.sectionId).flatMap(beat => [beat?.action, beat?.consequence])
+      ].map(value => String(value ?? "")).join(" ");
+      if (personPerformsPracticalHelp(bridgeText, supportingName)
+        && textNamesPerson(bridgeText, newcomerName)) {
+        errors.push("the bridge must leave the newcomer's need unresolved; save the supporting person's concrete help for the final chorus");
+      }
     }
     if (normalizeWords(final?.visualPayoff) === normalizeWords(prior?.visualPayoff)) {
       errors.push("final chorus visualPayoff must advance beyond the previous chorus");
@@ -539,20 +573,26 @@ export function validateNarrativeStoryPlan(plan, sectionedCuts = [], { forbidden
       errors.push("final chorus exitState must change beyond the previous chorus");
     }
     const finalChorusTurn = `${final?.turn ?? ""} ${final?.exitState ?? ""}`;
-    const action = COMPASSION_ACTION.test(finalChorusTurn);
+    const action = COMPASSION_ACTION.test(finalChorusTurn)
+      && personPerformsPracticalHelp(finalChorusTurn, supportingName);
     const recipient = COMPASSION_RECIPIENT.test(finalChorusTurn) || textNamesPerson(finalChorusTurn, newcomerName);
     if (newcomerName && !textNamesPerson(finalChorusTurn, newcomerName)) {
       errors.push("the final chorus must name the same newcomer introduced in the bridge");
     }
     if (!action || !recipient) errors.push("final chorus must show the supporting person taking a concrete compassionate action toward someone else");
+    if (supportingName && !textNamesPerson(finalChorusTurn, supportingName)) {
+      errors.push("the final chorus must name the guarded supporting person as the one who acts");
+    }
     const finalBeats = (plan.beats ?? []).filter(beat => beat?.sectionId === final.sectionId);
     const sectionRecipients = storyRecipientKeys(final?.entryState ?? "");
     if (textNamesPerson(final?.entryState, newcomerName)) sectionRecipients.add("newcomer");
     const finalBeatShowsAction = finalBeats.some(beat => {
       const text = `${beat?.action ?? ""} ${beat?.consequence ?? ""}`;
-      return COMPASSION_ACTION.test(text) && (COMPASSION_RECIPIENT.test(text) || textNamesPerson(text, newcomerName));
+      return personPerformsPracticalHelp(text, supportingName)
+        && textNamesPerson(text, newcomerName)
+        && (COMPASSION_RECIPIENT.test(text) || textNamesPerson(text, newcomerName));
     });
-    if (!finalBeatShowsAction) errors.push("a final chorus beat must show the supporting person taking a concrete helpful action toward the named newcomer");
+    if (!finalBeatShowsAction) errors.push("a final chorus beat must name the supporting person and newcomer and show the support person's concrete physical help");
     const finalBeatShowsSameRecipient = finalBeats.some(beat => {
       const text = `${beat?.action ?? ""} ${beat?.consequence ?? ""}`;
       if (!COMPASSION_ACTION.test(text) || (!COMPASSION_RECIPIENT.test(text) && !textNamesPerson(text, newcomerName))) return false;
@@ -561,6 +601,20 @@ export function validateNarrativeStoryPlan(plan, sectionedCuts = [], { forbidden
       return [...beatRecipients].some(kind => sectionRecipients.has(kind));
     });
     if (!finalBeatShowsSameRecipient) errors.push("a final chorus beat must help the same named newcomer identified in the section entry and turn");
+    const lead = (Array.isArray(plan.cast) ? plan.cast : [])
+      .find(item => normalizeWords(item?.role).includes("yiniana")) ?? plan.cast?.[0];
+    const leadName = castFirstName(lead) || String(character || "Yiniana").trim();
+    const finalBeatKeepsLeadAsWitness = finalBeats.some(beat => {
+      const text = `${beat?.action ?? ""} ${beat?.consequence ?? ""}`;
+      return leadName
+        && textNamesPerson(text, leadName)
+        && /\b(?:watch(?:es|ed|ing)?|observ(?:e|es|ed|ing)|witness(?:es|ed|ing)?|notice(?:s|d|ing)?)\b/iu.test(text)
+        && textNamesPerson(text, supportingName)
+        && textNamesPerson(text, newcomerName);
+    });
+    if (!finalBeatKeepsLeadAsWitness) {
+      errors.push("the final chorus must include a beat naming Yiniana watching the guarded friend and the same named newcomer");
+    }
   }
   if (wordCount(plan.finalChorusPayoff) < 8) errors.push("finalChorusPayoff must describe a visible earned resolution");
   if (!COMPASSION_ACTION.test(String(plan.finalChorusPayoff ?? ""))) {
