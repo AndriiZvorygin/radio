@@ -515,7 +515,8 @@ async function planVisionMotionPrompts({ songId, selectedCuts, profile, storyPla
       character: profile.character,
       identityLocks: profile.identityLocks,
       wardrobe: profile.wardrobe,
-      yinianaVisible: cut.yinianaVisible !== false
+      yinianaVisible: cut.yinianaVisible !== false,
+      performance: cut.performance === true
     });
     if (prior && prior.model === model && prior.lyric === cut.text && prior.scenePlan === scenePlan && prior.imageSha256 === imageHash && prior.storySignature === storySignature) {
       try {

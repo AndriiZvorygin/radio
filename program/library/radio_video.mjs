@@ -239,7 +239,7 @@ export function buildDenseScenePromptInstruction({ character = "Yiniana", identi
   ].join(" ");
 }
 
-export function buildDenseMotionPromptInstruction({ character = "Yiniana", identityLocks = [], wardrobe = "", yinianaVisible = true } = {}) {
+export function buildDenseMotionPromptInstruction({ character = "Yiniana", identityLocks = [], wardrobe = "", yinianaVisible = true, performance = false } = {}) {
   const identityText = (Array.isArray(identityLocks) ? identityLocks : [])
     .map(value => String(value ?? "").trim())
     .filter(Boolean)
@@ -258,21 +258,23 @@ export function buildDenseMotionPromptInstruction({ character = "Yiniana", ident
     "Do not give a menu of possible movements, generic advice, a static pose, a scene change, or new props, people, wardrobe, or locations. Keep the lead's illustrated identity and clothing stable; use these locks: " + (identityText || "the exact character design in the attached still") + ".",
     wardrobeText ? `Preserve this wardrobe: ${wardrobeText}.` : "Preserve the wardrobe visible in the attached still.",
     "Prefer clear body movement, gaze, walking, a simple open-hand gesture, clothing, and environmental motion. Avoid delicate finger actions, close-up hands, and performance gestures.",
-    "Return only the motion direction. Do not describe facial features, facial expressions, singing, lip-sync, dialogue, titles, or visible text. Performance is permitted only when the accepted beat explicitly marks it true; it is optional across the video.",
+    performance
+      ? "This beat is marked as performance. Describe body movement and camera motion only; do not mention the face, mouth, singing, lip-sync, or dialogue because the fixed cue supplies the vocal action."
+      : "This beat is not marked as performance. Natural facial expression may change when it supports the visible action. Do not mention singing, lip-sync, or dialogue.",
+    "Return only the motion direction. Do not add titles or visible text. Performance is optional across the video.",
     "Make the movement specific to the lyric, the visual beat, and the attached image."
   ].join(" ");
 }
 
-export function validateMotionPrompt(value) {
+export function validateMotionPrompt(value, { allowFacialDirection = false } = {}) {
   const prompt = String(value ?? "").replace(/\s+/g, " ").trim();
   if (!prompt) throw new Error("vision motion prompt is empty");
   const words = prompt.match(/[\p{L}\p{N}'’-]+/gu) ?? [];
   if (words.length < 20 || words.length > 100) {
     throw new Error(`vision motion prompt must contain 20 to 100 words, received ${words.length}`);
   }
-  if (/\b(?:mouth|lips|teeth|smiles?|smiling|grins?|grinning|laughs?|laughing|expression|sing|sings|singing|lip[ -]?sync)\b/iu.test(prompt)) {
-    throw new Error("vision motion prompt includes facial or vocal direction reserved for the fixed optional singing cue");
-  }
+  if (!allowFacialDirection && /\b(?:mouth|lips|teeth|smiles?|smiling|grins?|grinning|laughs?|laughing|expression)\b/iu.test(prompt)) throw new Error("vision motion prompt includes facial direction reserved for a performance scene");
+  if (/\b(?:sing|sings|singing|lip[ -]?sync)\b/iu.test(prompt)) throw new Error("vision motion prompt includes vocal direction reserved for the fixed optional singing cue");
   return prompt;
 }
 
@@ -282,7 +284,7 @@ export function validateMotionPromptForBeat(value, {
   character = "Yiniana",
   earlierMotionPrompts = []
 } = {}) {
-  const prompt = validateMotionPrompt(value);
+  const prompt = validateMotionPrompt(value, { allowFacialDirection: storyBeat?.performance !== true });
   const action = String(storyBeat?.action ?? "");
   if (!action.trim()) throw new Error("image-grounded motion prompt validation requires the accepted visual action");
   const escapeRegExp = text => String(text).replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
@@ -292,7 +294,9 @@ export function validateMotionPromptForBeat(value, {
     .map(person => String(person?.role ?? "").split("(")[0].trim().replace(/^(?:the|a|an)\s+/iu, "").match(/^([\p{Lu}][\p{L}'’-]*)/u)?.[1] ?? "")
     .filter(name => name && name.toLocaleLowerCase("en-CA") !== leadName.toLocaleLowerCase("en-CA"))
     .filter(name => new RegExp(`\\b${escapeRegExp(name)}\\b`, "iu").test(action));
-  const missingActors = supportingNames.filter(name => !new RegExp(`\\b${escapeRegExp(name)}\\b`, "iu").test(prompt));
+  const genericActorNames = new Set(["adult", "figure", "lead", "man", "person", "protagonist", "seeker", "subject", "woman"]);
+  const missingActors = supportingNames.filter(name => !genericActorNames.has(name.toLocaleLowerCase("en-CA"))
+    && !new RegExp(`\\b${escapeRegExp(name)}\\b`, "iu").test(prompt));
   if (missingActors.length) {
     throw new Error(`motion prompt omits the active story actor${missingActors.length === 1 ? "" : "s"}: ${missingActors.join(", ")}`);
   }
@@ -325,6 +329,10 @@ export function buildLtxScenePrompt({ cut = {}, sceneDescription = "", motionDes
     .replace(/\s+/g, " ")
     .trim();
   const motionText = String(motionDescription ?? "")
+    .split(/(?<=[.!?])\s+/u)
+    .map(sentence => sentence.trim())
+    .filter(sentence => !includeSingingCue || !/\b(?:mouth|lips|teeth|smile|smiling|grin|grinning|laugh|laughing|expression|sing|sings|singing|lip[ -]?sync)\b/iu.test(sentence))
+    .join(" ")
     .replace(/\s+/g, " ")
     .trim();
   const identityCue = yinianaVisible
