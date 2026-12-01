@@ -10,8 +10,7 @@ import { fileURLToPath } from "node:url";
 
 import { normalizePromptObject } from "../../../../command/draw_comfyui_runner.mjs";
 import { parseSrtToCuts } from "../../../../command/itinerary_io.mjs";
-import { buildDistinctFullScript, buildPromptifyPacket, cleanPrompt } from "../../../../command/itinerary_promptify.mjs";
-import { resolveTextModel } from "../../../../program/runtime/gpu/text-model.mjs";
+import { cleanPrompt } from "../../../../command/itinerary_promptify.mjs";
 import { requestManagedOllamaChat, resolveGpuHousekeeperUrl, submitManagedGpuJob } from "../../../../program/runtime/gpu/managed-ollama.mjs";
 import { HOUSE_ROOT, PYASH_ROOT } from "../program/library/roots.mjs";
 import {
@@ -22,7 +21,6 @@ import {
   buildFlux2KleinImageEditPromptGraph,
   compileComfySetGetNodes,
   buildDenseMotionPromptInstruction,
-  buildDenseScenePromptInstruction,
   buildFibo2EditSceneDescription,
   buildLtxScenePrompt,
   buildLtxScenePromptGraph,
@@ -41,59 +39,16 @@ import {
 } from "../program/library/radio_video.mjs";
 import {
   assignStorySectionsToCuts,
-  buildNarrativeStoryRefineryFeedback,
-  buildNarrativeStoryPrompts,
-  buildNarrativeStorySchema,
   parseNarrativeStoryReply,
-  parseLyricSections,
-  selectAcceptedStoryRefineryCandidate,
-  selectLatestStoryRefineryHistory,
-  validateNarrativeStoryPlan
+  parseLyricSections
 } from "../program/library/radio_video_story.mjs";
 import {
-  buildLyricEssayMeaningPrompt,
-  buildLyricEssayMeaningSchema,
-  buildLyricEssayStoryConceptPrompt,
-  buildLyricEssayStoryConceptSchema,
-  buildLyricEssayStoryConceptSelectionPrompt,
-  buildLyricEssayStoryConceptSelectionSchema,
-  validateLyricEssayStoryConceptOption,
-  buildLyricEssayDeterministicRepairFeedback,
+  buildLyricPoemPlanPrompt,
+  buildLyricPoemPlanSchema,
+  validateLyricPoemPlan,
   extractLyricTeachingContext,
-  buildLyricEssayRefineryFeedback,
   buildLyricEssaySceneDescription,
-  buildLyricEssaySceneManifest,
-  buildLyricEssaySectionBeatPrompt,
-  buildLyricEssaySectionBeatSchema,
-  buildLyricEssaySectionTreatmentPrompt,
-  buildLyricEssaySectionTreatmentSchema,
-  LYRIC_ESSAY_CHARACTER_NAMES,
-  buildLyricEssayStorySchema,
-  buildLyricEssayStoryFoundationSchema,
-  buildLyricEssayStoryArcSectionPrompt,
-  buildLyricEssayStoryArcSectionSchema,
-  buildLyricEssayStorySkeletonPrompt,
-  buildLyricEssayStorySkeletonSchema,
-  buildLyricEssayTreatmentReviewPrompt,
-  buildLyricEssayTreatmentReviewSchema,
-  selectAcceptedLyricEssayCandidate,
-  translateLyricMetaphorsInMeaning,
-  validateLyricEssayMeaning,
-  buildRejectedLyricEssayConceptFeedback,
-  isUsableLyricEssayStoryConcept,
-  normalizeLyricEssayStoryConcept,
-  lyricEssayStoryConceptRefreshCount,
-  validateLyricEssayStoryConcepts,
-  validateLyricEssaySectionNovelty,
-  validateLyricEssaySectionBeats,
-  validateLyricEssaySectionTreatment,
-  validateLyricEssayStoryArcSection,
-  validateLyricEssayStorySkeleton,
-  sanitizeLyricEssayStoryMotifs,
-  shouldReplaceLyricEssayStoryConcept,
-  validateLyricEssayTreatmentReview,
-  validateLyricEssayTreatment,
-  validateLyricEssayStoryPlan
+  buildLyricEssaySceneManifest
 } from "../program/library/radio_video_essay.mjs";
 
 const PROFILE_PATH = path.join(HOUSE_ROOT, "video", "yiniana.json");
@@ -106,10 +61,10 @@ function parseArgs(argv) {
   const songId = String(args[0] ?? "").trim();
   const mode = String(args[1] ?? "proof").trim().toLowerCase();
   if (!songId || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(songId)) {
-    throw new Error("Usage: node command/yiniana_video.mjs <song-id> [story|proof|render]");
+    throw new Error("Usage: node command/yiniana_video.mjs <song-id> [plan|proof|render]");
   }
-  if (!["story", "proof", "render"].includes(mode)) {
-    throw new Error("mode must be story, proof, or render");
+  if (!["plan", "story", "proof", "render"].includes(mode)) {
+    throw new Error("mode must be plan, proof, or render");
   }
   return { songId, mode };
 }
@@ -410,12 +365,6 @@ async function requestManagedPromptMind({ host, model, systemPrompt, cutText, op
   return prompt;
 }
 
-async function callManagedPromptMind(options) {
-  const prompt = cleanPrompt(await requestManagedPromptMind(options));
-  if (!prompt) throw new Error("managed scene prompt request returned no prompt text");
-  return prompt;
-}
-
 async function callManagedVisionMind({ host, model, systemPrompt, context, imagePath, vramRequiredMb = 0, deviceId = "" }) {
   const managerUrl = resolveGpuHousekeeperUrl({
     managerUrl: process.env.PYA_GPU_HOUSEKEEPER_URL || "",
@@ -448,988 +397,93 @@ async function callManagedVisionMind({ host, model, systemPrompt, context, image
   return prompt;
 }
 
-function densePromptPacketTemplate() {
-  return [
-    "instruction: [[instruction]]",
-    "current_cut: [[current_cut]]",
-    "previous_cut: [[previous_cut]]",
-    "next_cut: [[next_cut]]",
-    "full_script: [[full_script]]",
-    "previous_prompt_1: [[previous_prompt_1]]",
-    "previous_prompt_2: [[previous_prompt_2]]"
-  ].join("\n");
-}
-
-function storySourcePacket({ sections, sectionedCuts }) {
-  return JSON.stringify({
-    sections: sections.map(section => ({
-      sectionId: section.id,
-      sectionName: section.displayName,
-      lyrics: section.lines
-    })),
-    cuts: sectionedCuts.map(cut => ({
-      cutIndex: cut.index,
-      sectionId: cut.sectionId,
-      sectionName: cut.sectionName,
-      lyric: cut.text,
-      durationSeconds: Number(cut.sourceDuration.toFixed(3))
-    }))
-  }, null, 2);
-}
-
-function storySceneSummaries(beats = []) {
-  const groups = [];
-  for (const beat of Array.isArray(beats) ? beats : []) {
-    let group = groups.at(-1);
-    if (!group || group.sceneId !== beat.sceneId) {
-      group = {
-        sceneId: beat.sceneId,
-        sectionId: beat.sectionId,
-        action: [],
-        composition: beat.composition,
-        setting: beat.setting,
-        staging: beat.staging,
-        yinianaVisible: beat.yinianaVisible,
-        motif: beat.motif
-      };
-      groups.push(group);
-    }
-    group.action.push(String(beat.action ?? "").trim());
-  }
-  return groups.map(group => ({
-    ...group,
-    action: group.action.filter(Boolean).join(" Then, ")
-  }));
-}
-
-function qualifyStorySceneIds(beats = [], sectionNumber = 1) {
-  const ids = new Map();
-  return (Array.isArray(beats) ? beats : []).map(beat => {
-    const original = String(beat?.sceneId ?? "");
-    if (!ids.has(original)) ids.set(original, `s${String(sectionNumber).padStart(2, "0")}-g${String(ids.size + 1).padStart(2, "0")}`);
-    return { ...beat, sceneId: ids.get(original) };
-  });
-}
-
-async function refineNarrativeStory({ songId, profile, sections, sectionedCuts, teachingCard = "", runRoot }) {
-  const storyPath = path.join(runRoot, "story-plan.json");
-  const refineryPath = path.join(runRoot, "story-refinery.json");
-  const model = profile.story?.model || profile.motionModel || "qwen3.5:9b";
-  const source = storySourcePacket({ sections, sectionedCuts });
-  const plannerVersion = "comprehension-first-v147-enacted-accountability";
-  const meaningPrompt = buildLyricEssayMeaningPrompt({
+async function planLyricPoem({ songId, profile, sections, sectionedCuts, teachingCard = "", runRoot }) {
+  const planPath = path.join(runRoot, "visual-poem-plan.json");
+  const refineryPath = path.join(runRoot, "visual-poem-refinery.json");
+  const config = profile.story ?? {};
+  const model = config.model || profile.motionModel || "qwen3.8:27b";
+  const prompt = buildLyricPoemPlanPrompt({
     sections,
-    interpretation: profile.story?.interpretation,
+    sectionedCuts,
     teachingCard,
-    primaryFocus: profile.story?.primaryFocus
-  });
-  const meaningSchema = buildLyricEssayMeaningSchema(sectionedCuts);
-  const storyConceptForms = profile.story?.primaryFocus === "self"
-    ? ["single-throughline", "linked-vignettes"]
-    : ["single-throughline", "linked-vignettes", "ensemble"];
-  const storyConceptSchemas = storyConceptForms.map(form => buildLyricEssayStoryConceptSchema(form));
-  const storyConceptSelectionSchema = buildLyricEssayStoryConceptSelectionSchema();
-  const treatmentPromptTemplate = buildLyricEssayStorySkeletonPrompt({
-    character: profile.character,
+    interpretation: config.interpretation,
+    character: profile.character || "Yiniana",
     style: profile.imageStyle,
-    interpretation: profile.story?.interpretation,
-    teachingCard,
-    sectionMeanings: [],
-    primaryFocus: profile.story?.primaryFocus,
-    forbiddenMotifs: profile.story?.forbiddenMotifs,
-    includeSectionArc: false
+    forbiddenVisuals: config.forbiddenVisuals
   });
-  const sectionIds = [...new Set(sectionedCuts.map(cut => String(cut.sectionId ?? "").trim()).filter(Boolean))];
-  const treatmentSchema = buildLyricEssayStorySkeletonSchema([], sectionIds);
-  const foundationSchema = buildLyricEssayStoryFoundationSchema();
-  const storyArcSectionSchemas = sectionIds.map(sectionId => buildLyricEssayStoryArcSectionSchema(sectionId));
-  const sectionTreatmentSchemas = sectionIds.map(sectionId => buildLyricEssaySectionTreatmentSchema(sectionId));
-  const treatmentReviewSchema = buildLyricEssayTreatmentReviewSchema();
-  const storySchema = buildLyricEssayStorySchema(sectionedCuts);
+  const schema = buildLyricPoemPlanSchema(sectionedCuts);
+  const plannerVersion = "lyric-led-visual-poem-v2-compact";
   const sourceSignature = crypto.createHash("sha256")
-    .update(JSON.stringify({ source, plannerVersion, meaningPrompt, meaningSchema, storyConceptSchemas, storyConceptSelectionSchema, treatmentPromptTemplate, foundationSchema, storyArcSectionSchemas, treatmentSchema, sectionTreatmentSchemas, treatmentReviewSchema, storySchema, model }))
+    .update(JSON.stringify({ songId, sections, sectionedCuts, teachingCard, plannerVersion, prompt, schema, model }))
     .digest("hex");
   const validationOptions = {
-    forbiddenVisuals: profile.story?.forbiddenVisuals || [],
-    forbiddenMotifs: profile.story?.forbiddenMotifs || [],
     character: profile.character || "Yiniana",
-    sectionIds
+    forbiddenVisuals: config.forbiddenVisuals || [],
+    maxSceneSeconds: 12
   };
-  const prior = fsSync.existsSync(storyPath) ? await readJson(storyPath) : null;
-  if (prior?.sourceSignature === sourceSignature) {
-    const errors = validateLyricEssayStoryPlan(prior.story, sectionedCuts, validationOptions);
-    if (!errors.length) return prior.story;
+
+  if (fsSync.existsSync(planPath)) {
+    const prior = await readJson(planPath);
+    if (prior?.sourceSignature === sourceSignature && !validateLyricPoemPlan(prior.plan, sectionedCuts, validationOptions).length) return prior.plan;
   }
-  const historyEntries = [];
-  const historyRoot = path.dirname(runRoot);
-  const historyDirectories = await fs.readdir(historyRoot, { withFileTypes: true }).catch(() => []);
-  for (const entry of historyDirectories) {
-    if (!entry.isDirectory()) continue;
-    const historyPath = path.join(historyRoot, entry.name, "story-refinery.json");
-    if (!fsSync.existsSync(historyPath)) continue;
-    try {
-      const [document, metadata] = await Promise.all([readJson(historyPath), fs.stat(historyPath)]);
-      historyEntries.push({ document, lastModifiedMs: metadata.mtimeMs });
-    } catch {
-      continue;
-    }
-  }
-  const latestSongHistory = historyEntries
-    .filter(entry => entry.document?.songId === songId)
-    .sort((left, right) => Number(right.lastModifiedMs || 0) - Number(left.lastModifiedMs || 0))
-    .at(0)?.document ?? null;
-  const latestHistoryHasAcceptedStory = Boolean(selectAcceptedLyricEssayCandidate(latestSongHistory, sectionedCuts, validationOptions));
-  const inheritedRejectedStoryConcepts = latestSongHistory
-    ? [
-      ...(Array.isArray(latestSongHistory.priorRejectedStoryConcepts) ? latestSongHistory.priorRejectedStoryConcepts : []),
-      ...(Array.isArray(latestSongHistory.storyConceptAttempts) ? latestSongHistory.storyConceptAttempts : [])
-        .filter(attempt => Array.isArray(attempt?.errors) && attempt.errors.length && attempt.candidate)
-        .map(attempt => attempt.candidate),
-      ...(!latestHistoryHasAcceptedStory && Array.isArray(latestSongHistory.storyConceptOptions?.options)
-        ? latestSongHistory.storyConceptOptions.options
-        : [])
-    ].slice(-8)
-    : [];
-  let previousHistory = selectLatestStoryRefineryHistory(historyEntries, sourceSignature);
-  const acceptedStory = selectAcceptedLyricEssayCandidate(previousHistory, sectionedCuts, validationOptions);
-  if (acceptedStory && previousHistory?.plannerVersion === plannerVersion) {
-    await ensureDirectory(runRoot);
-    await fs.writeFile(`${storyPath}.tmp`, `${JSON.stringify({
-      songId,
-      model: previousHistory.model || model,
-      sourceSignature,
-      acceptedAt: new Date().toISOString(),
-      resumedFromHistory: true,
-      story: acceptedStory
-    }, null, 2)}\n`, "utf8");
-    await fs.rename(`${storyPath}.tmp`, storyPath);
-    return acceptedStory;
-  }
-  const host = process.env.OLLAMA_HOST || "http://localhost:11434";
-  const attemptLimit = Math.max(1, Math.min(16, Math.floor(Number(profile.story?.maxAttempts) || 3)));
-  const stageLimit = Math.max(1, Math.min(5, attemptLimit));
-  const record = previousHistory?.plannerVersion === plannerVersion
-    ? structuredClone(previousHistory)
-    : { songId, model, plannerVersion, sourceSignature, priorRejectedStoryConcepts: inheritedRejectedStoryConcepts, meaningAttempts: [], storyConceptAttempts: [], storyConceptSelectionAttempts: [], storyConceptOptions: null, treatmentAttempts: [], storyCast: null, storyFoundation: null, storyArcAttempts: {}, storyArcSections: {}, sectionTreatmentAttempts: {}, sectionTreatments: {}, sectionAttempts: {}, sectionBeats: {}, attempts: [] };
-  record.songId = songId;
-  record.model = model;
-  record.plannerVersion = plannerVersion;
-  record.sourceSignature = sourceSignature;
-  record.priorRejectedStoryConcepts ??= inheritedRejectedStoryConcepts;
-  record.meaningAttempts ??= [];
-  record.storyConceptAttempts ??= [];
-  record.storyConceptRefreshAttempts ??= [];
-  record.storyConceptSelectionAttempts ??= [];
-  record.storyConceptFormFailures ??= [];
-  record.storyConceptOptions ??= null;
-  record.treatmentAttempts ??= [];
-  record.rejectedStoryDrafts ??= [];
-  record.storyCast ??= null;
-  record.storyFoundation ??= null;
-  record.storyArcAttempts ??= {};
-  record.storyArcSections ??= {};
-  record.sectionTreatmentAttempts ??= {};
-  record.sectionTreatments ??= {};
-  record.sectionAttempts ??= {};
-  record.sectionBeats ??= {};
+
+  const previous = fsSync.existsSync(refineryPath) ? await readJson(refineryPath) : null;
+  const record = previous?.sourceSignature === sourceSignature
+    ? previous
+    : { songId, plannerVersion, model, sourceSignature, attempts: [] };
   record.attempts ??= [];
-  const conceptValidationContext = (...additionalCandidates) => {
-    const rejectedAttempts = [
-      ...record.storyConceptAttempts,
-      ...record.storyConceptRefreshAttempts,
-      ...record.treatmentAttempts
-    ]
-      .filter(attempt => Array.isArray(attempt?.errors) && attempt.errors.length && attempt.candidate)
-      .map(attempt => attempt.candidate);
-    const rejectedTreatments = record.treatmentAttempts
-      .filter(attempt => Array.isArray(attempt?.errors) && attempt.errors.length && attempt.selectedConcept)
-      .map(attempt => attempt.selectedConcept);
-    return {
-      primaryFocus: profile.story?.primaryFocus,
-      priorCandidates: [
-        ...record.priorRejectedStoryConcepts,
-        ...rejectedAttempts,
-        ...rejectedTreatments,
-        ...additionalCandidates.filter(Boolean)
-      ].slice(-16)
-    };
-  };
-  const conceptValidationContextWithout = excludedCandidates => {
-    const context = conceptValidationContext();
-    const excluded = new Set((Array.isArray(excludedCandidates) ? excludedCandidates : [excludedCandidates]).map(candidate => JSON.stringify(candidate)));
-    return {
-      ...context,
-      priorCandidates: context.priorCandidates.filter(candidate => !excluded.has(JSON.stringify(candidate)))
-    };
-  };
-  const saveRecord = async () => {
+  const host = process.env.OLLAMA_HOST || "http://localhost:11434";
+  const numPredict = Math.min(12000, Math.max(6000, 1000 + sectionedCuts.length * 250));
+  let feedback = "";
+  for (let attempt = record.attempts.length + 1; attempt <= 2; attempt += 1) {
+    let response = "";
+    let candidate = null;
+    let errors = [];
+    try {
+      response = await requestManagedPromptMind({
+        host,
+        model,
+        systemPrompt: "You are a music-video visual poet. Follow the supplied lyric-led visual-poem brief and return only its structured JSON plan.",
+        cutText: [prompt, feedback].filter(Boolean).join("\n\nPlan correction:\n"),
+        options: { temperature: attempt === 1 ? 0.25 : 0.35, num_predict: numPredict },
+        format: schema,
+        vramRequiredMb: config.vramRequiredMb,
+        deviceId: config.deviceId,
+        targetHostId: config.targetHostId,
+        timeoutMs: 900000
+      });
+      candidate = parseNarrativeStoryReply(response);
+      errors = validateLyricPoemPlan(candidate, sectionedCuts, validationOptions);
+    } catch (error) {
+      errors.push(String(error?.message ?? error));
+    }
+    record.attempts.push({ attempt, candidate, errors, response });
     await ensureDirectory(runRoot);
     await fs.writeFile(`${refineryPath}.tmp`, `${JSON.stringify(record, null, 2)}\n`, "utf8");
     await fs.rename(`${refineryPath}.tmp`, refineryPath);
-  };
-  const callJson = async ({ systemPrompt, userText, schema, maxTokens, temperature = 0.3 }) => requestManagedPromptMind({
-    host,
-    model,
-    systemPrompt,
-    cutText: userText,
-    options: { temperature, num_predict: maxTokens },
-    format: schema,
-    vramRequiredMb: profile.story?.vramRequiredMb,
-    deviceId: profile.story?.deviceId,
-    targetHostId: profile.story?.targetHostId
-  });
-  const raiseRouteFailure = error => {
-    const message = String(error?.message ?? error);
-    if (/no local or peer route is executable|peer execution slot occupied/iu.test(message)) {
-      throw new Error(`story refinery paused because GPU Housekeeper has no free route; existing story history is preserved: ${message}`);
-    }
-    if (/free VRAM plus safely reclaimable idle VRAM is insufficient/iu.test(message)) {
-      throw new Error(`story refinery paused because GPU Housekeeper could not honor the requested VRAM reservation; existing story history is preserved: ${message}`);
-    }
-    return message;
-  };
-  const validFixedCast = cast => {
-    if (!Array.isArray(cast) || cast.length < 1 || cast.length > 5) return null;
-    const roles = cast.map(person => String(person?.role ?? "").trim());
-    if (new Set(roles).size !== roles.length || roles.some(role => !LYRIC_ESSAY_CHARACTER_NAMES.includes(role))) return null;
-    return cast;
-  };
-
-  let meaningAnalysis = record.meaningAnalysis ?? null;
-  let meaningErrors = validateLyricEssayMeaning(meaningAnalysis, sectionedCuts, { primaryFocus: profile.story?.primaryFocus });
-  if (meaningErrors.length) {
-    meaningAnalysis = null;
-    let feedback = buildLyricEssayRefineryFeedback(record.meaningAttempts.at(-1));
-    for (let attempt = record.meaningAttempts.length + 1; attempt <= stageLimit; attempt += 1) {
-      let raw = "";
-      let candidate = null;
-      let errors = [];
-      try {
-        raw = await callJson({
-          systemPrompt: meaningPrompt,
-          userText: "Translate the lyrics into their plain human meaning. Do not plan images." + (feedback ? `\nRepair these analysis checks: ${feedback}` : ""),
-          schema: meaningSchema,
-          maxTokens: 1200
-        });
-        candidate = translateLyricMetaphorsInMeaning(parseNarrativeStoryReply(raw));
-        errors = validateLyricEssayMeaning(candidate, sectionedCuts, { primaryFocus: profile.story?.primaryFocus });
-      } catch (error) {
-        errors.push(raiseRouteFailure(error));
-      }
-      record.meaningAttempts.push({ attempt, candidate, errors, response: raw });
-      if (!errors.length) {
-        record.meaningAnalysis = candidate;
-        meaningAnalysis = candidate;
-      } else record.meaningAnalysis = null;
-      await saveRecord();
-      if (meaningAnalysis) break;
-      feedback = errors.join("; ");
-    }
-    meaningErrors = validateLyricEssayMeaning(meaningAnalysis, sectionedCuts, { primaryFocus: profile.story?.primaryFocus });
-  }
-  if (!meaningAnalysis || meaningErrors.length) throw new Error(`lyric meaning analysis did not pass after ${stageLimit} attempts; see ${refineryPath}`);
-  record.storyConceptSelectionAttempts ??= [];
-  let storyConceptOptions = record.storyConceptOptions ?? null;
-  let conceptErrors = validateLyricEssayStoryConcepts(storyConceptOptions, conceptValidationContextWithout(storyConceptOptions?.options ?? []));
-  if (conceptErrors.length) {
-    storyConceptOptions = null;
-    const options = [];
-    const storyConceptAttemptLimit = Math.min(2, stageLimit);
-    for (const [formIndex, form] of storyConceptForms.entries()) {
-      let acceptedOption = record.storyConceptAttempts.slice().reverse()
-        .find(attempt => attempt.form === form && validateLyricEssayStoryConceptOption(attempt.candidate, form, conceptValidationContextWithout(attempt.candidate)).length === 0)?.candidate ?? null;
-      let feedback = [
-        record.storyConceptAttempts.slice().reverse().find(attempt => attempt.form === form)?.errors?.join("; ") ?? "",
-        buildRejectedLyricEssayConceptFeedback(record.storyConceptAttempts, record.priorRejectedStoryConcepts)
-      ].filter(Boolean).join("\n");
-      for (let attempt = 1; !acceptedOption && attempt <= storyConceptAttemptLimit; attempt += 1) {
-        let response = "";
-        let candidate = null;
-        let errors = [];
-        try {
-          response = await callJson({
-            systemPrompt: buildLyricEssayStoryConceptPrompt({
-              form,
-              sections,
-              sectionMeanings: meaningAnalysis.sections,
-              lesson: meaningAnalysis.lesson,
-              teachingCard,
-              primaryFocus: profile.story?.primaryFocus,
-              feedback
-            }),
-            userText: `Write one concise song-comprehension concept in the ${form} form.`,
-            schema: storyConceptSchemas[formIndex],
-            maxTokens: 800,
-            temperature: attempt === 1 ? 0.5 : 0.8
-          });
-          candidate = normalizeLyricEssayStoryConcept(parseNarrativeStoryReply(response));
-          errors = validateLyricEssayStoryConceptOption(candidate, form, conceptValidationContext());
-        } catch (error) {
-          errors.push(raiseRouteFailure(error));
-        }
-        record.storyConceptAttempts.push({ form, attempt, candidate, errors, response });
-        if (!errors.length) acceptedOption = candidate;
-        await saveRecord();
-        feedback = [
-          errors.join("; "),
-          buildRejectedLyricEssayConceptFeedback(record.storyConceptAttempts, record.priorRejectedStoryConcepts)
-        ].filter(Boolean).join("\n");
-      }
-      if (acceptedOption) {
-        options.push(acceptedOption);
-        break;
-      }
-      else {
-        const failedAttempts = record.storyConceptAttempts.filter(attempt => attempt.form === form).slice(-storyConceptAttemptLimit);
-        record.storyConceptFormFailures.push({ form, attempts: failedAttempts });
-        await saveRecord();
-      }
-    }
-    if (options.length < 1) throw new Error(`no story concept form passed; see ${refineryPath}`);
-    const optionsSignature = crypto.createHash("sha256").update(JSON.stringify(options)).digest("hex");
-    let selection = options.length === 1
-      ? { recommendedIndex: 0, selectionReason: "This is the only concept that passed the story checks." }
-      : record.storyConceptSelectionAttempts.slice().reverse()
-        .find(attempt => attempt.optionsSignature === optionsSignature && !attempt.errors.length)?.candidate ?? null;
-    for (let attempt = 1; !selection && attempt <= Math.min(3, stageLimit); attempt += 1) {
-      let response = "";
-      let candidate = null;
-      let errors = [];
-      try {
-        response = await callJson({
-          systemPrompt: buildLyricEssayStoryConceptSelectionPrompt({
-            options,
-            sectionMeanings: meaningAnalysis.sections,
-            lesson: meaningAnalysis.lesson,
-            teachingCard,
-            primaryFocus: profile.story?.primaryFocus
-          }),
-          userText: "Select the concept that best explains the song's complete teaching and progression.",
-          schema: buildLyricEssayStoryConceptSelectionSchema(options.length),
-          maxTokens: 500,
-          temperature: 0.2
-        });
-        candidate = parseNarrativeStoryReply(response);
-        const shortlist = { options, ...candidate };
-        errors = validateLyricEssayStoryConcepts(shortlist, conceptValidationContextWithout(options));
-      } catch (error) {
-        errors.push(raiseRouteFailure(error));
-      }
-      record.storyConceptSelectionAttempts.push({ attempt, optionsSignature, candidate, errors, response });
-      if (!errors.length) selection = candidate;
-      await saveRecord();
-    }
-    if (selection) {
-      storyConceptOptions = { options, ...selection };
-      conceptErrors = validateLyricEssayStoryConcepts(storyConceptOptions, conceptValidationContextWithout(options));
-      record.storyConceptOptions = storyConceptOptions;
-      await saveRecord();
-    } else {
-      conceptErrors = record.storyConceptSelectionAttempts.at(-1)?.errors ?? ["story concept selection failed"];
-    }
-  }
-  if (!storyConceptOptions || conceptErrors.length) throw new Error(`story concept shortlist did not pass modular generation and selection; see ${refineryPath}`);
-  const meaningFocusCounts = meaningAnalysis.sections.reduce((counts, section) => {
-    const focus = String(section?.focus ?? "unclear");
-    counts[focus] = (counts[focus] ?? 0) + 1;
-    return counts;
-  }, {});
-  validationOptions.primaryFocus = profile.story?.primaryFocus || Object.entries(meaningFocusCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || "unclear";
-
-  const treatmentPrompt = buildLyricEssayStorySkeletonPrompt({
-    character: profile.character,
-    style: profile.imageStyle,
-    interpretation: profile.story?.interpretation,
-    sectionMeanings: meaningAnalysis.sections,
-    primaryFocus: validationOptions.primaryFocus,
-    forbiddenMotifs: profile.story?.forbiddenMotifs
-  });
-  const sectionSource = new Map(sections.map(section => [section.id, section]));
-  let recoveredFoundation = false;
-  if (!record.storyFoundation && storyConceptOptions?.options?.length) {
-    const conceptIndex = Math.max(0, Math.min(storyConceptOptions.options.length - 1, Number(storyConceptOptions.recommendedIndex) || 0));
-    const selectedConcept = storyConceptOptions.options[conceptIndex];
-    const savedFoundationAttempt = record.treatmentAttempts.slice().reverse().find(attempt => {
-      if (!attempt?.candidate || attempt.selectedConcept?.premise !== selectedConcept?.premise) return false;
-      const foundationErrors = validateLyricEssayStorySkeleton(attempt.candidate, {
-        ...validationOptions,
-        sectionIds: [],
-        selectedConcept
-      });
-      return foundationErrors.length === 0;
-    });
-    if (savedFoundationAttempt) {
-      record.storyFoundation = savedFoundationAttempt.candidate;
-      record.storyCast = validFixedCast(savedFoundationAttempt.candidate.cast) ?? record.storyCast;
-      recoveredFoundation = true;
-      const restoredSections = [];
-      const rejectedDrafts = Array.isArray(record.rejectedStoryDrafts) ? [...record.rejectedStoryDrafts].reverse() : [];
-      for (const sectionId of sectionIds) {
-        let section = record.storyArcSections[sectionId] ?? null;
-        if (!section) {
-          for (const draft of rejectedDrafts) {
-            const arcAttempts = Array.isArray(draft?.arcAttempts?.[sectionId]) ? [...draft.arcAttempts[sectionId]].reverse() : [];
-            section = arcAttempts.find(attempt => attempt?.candidate
-              && validateLyricEssayStoryArcSection(attempt.candidate, sectionId, restoredSections, { cast: record.storyFoundation.cast }).length === 0)?.candidate ?? null;
-            if (section) break;
-          }
-        }
-        if (section && !validateLyricEssayStoryArcSection(section, sectionId, restoredSections, { cast: record.storyFoundation.cast }).length) {
-          record.storyArcSections[sectionId] = section;
-          restoredSections.push(section);
-        }
-      }
-      await saveRecord();
-    }
-  }
-  let treatment = record.treatment ?? null;
-  let treatmentReview = record.treatmentReview ?? null;
-  let treatmentErrors = [
-    ...validateLyricEssayTreatment(treatment, sectionedCuts, validationOptions),
-    ...(!treatmentReview?.pass ? ["treatment has not passed the independent song-comprehension review"] : [])
-  ];
-  if (treatmentErrors.length) {
-    treatment = null;
-    treatmentReview = null;
-    let feedback = buildLyricEssayRefineryFeedback(record.treatmentAttempts.slice(-3));
-    const treatmentAttemptStart = record.treatmentAttempts.length + 1;
-    const treatmentAttemptLimit = recoveredFoundation ? Math.min(2, stageLimit) : stageLimit;
-    const treatmentAttemptEnd = treatmentAttemptStart + treatmentAttemptLimit - 1;
-    for (let attempt = treatmentAttemptStart; attempt <= treatmentAttemptEnd; attempt += 1) {
-      let candidate = null;
-      let errors = [];
-      let review = null;
-      let reviewNote = "";
-      let arcReview = null;
-      let arcReviewNote = "";
-      let outlineResponse = "";
-      const fixedCast = validFixedCast(record.storyCast) ?? [];
-      const usableConceptIndexes = storyConceptOptions.options
-        .map((option, index) => isUsableLyricEssayStoryConcept(option, { primaryFocus: profile.story?.primaryFocus }) ? index : -1)
-        .filter(index => index >= 0);
-      const recommendedConceptIndex = usableConceptIndexes.includes(storyConceptOptions.recommendedIndex)
-        ? storyConceptOptions.recommendedIndex
-        : usableConceptIndexes[0];
-      const recommendedPosition = usableConceptIndexes.indexOf(recommendedConceptIndex);
-      const previousTreatmentAttempt = record.treatmentAttempts.at(-1) ?? null;
-      const previousConceptIndex = previousTreatmentAttempt
-        ? storyConceptOptions.options.findIndex(option => option.premise === previousTreatmentAttempt.selectedConcept?.premise)
-        : -1;
-      const replaceConceptCount = record.treatmentAttempts.filter(item => item.replaceConcept === true).length;
-      const conceptIndex = previousTreatmentAttempt?.replaceConcept !== true && usableConceptIndexes.includes(previousConceptIndex)
-        ? previousConceptIndex
-        : usableConceptIndexes[(recommendedPosition + replaceConceptCount) % usableConceptIndexes.length];
-      let selectedConcept = storyConceptOptions.options[conceptIndex];
-      const sameRejectedConcept = !recoveredFoundation && previousTreatmentAttempt?.replaceConcept === true
-        && selectedConcept?.premise === previousTreatmentAttempt.selectedConcept?.premise;
-      let replacementFailed = false;
-      if (sameRejectedConcept) {
-        const form = selectedConcept.form;
-        const formIndex = storyConceptForms.indexOf(form);
-        const rejectedPremises = record.treatmentAttempts
-          .filter(item => item.selectedConcept?.form === form)
-          .map(item => item.selectedConcept.premise);
-        let replacement = null;
-        let replacementFeedback = [
-          feedback,
-          "Create a materially different human situation and different outward actions. Do not reuse or lightly reword this rejected premise: " + String(selectedConcept.premise ?? ""),
-          "Recent rejected premises for this form: " + JSON.stringify(rejectedPremises.slice(-3))
-        ].filter(Boolean).join("\n");
-        const premiseRefreshCount = lyricEssayStoryConceptRefreshCount(record.storyConceptRefreshAttempts, selectedConcept.premise);
-        for (let refreshAttempt = premiseRefreshCount + 1; !replacement && refreshAttempt <= 2; refreshAttempt += 1) {
-          let response = "";
-          let candidate = null;
-          let errors = [];
-          try {
-            response = await callJson({
-              systemPrompt: buildLyricEssayStoryConceptPrompt({
-                form,
-                sectionMeanings: meaningAnalysis.sections,
-                lesson: meaningAnalysis.lesson,
-                teachingCard,
-                primaryFocus: profile.story?.primaryFocus,
-                feedback: replacementFeedback
-              }),
-              userText: "Replace the rejected " + form + " concept with a fresh, specific story that follows this song's teaching. Do not recycle its situation, turning event, or final choice.",
-              schema: storyConceptSchemas[formIndex],
-              maxTokens: 800,
-              temperature: 0.65
-            });
-            candidate = normalizeLyricEssayStoryConcept(parseNarrativeStoryReply(response));
-            errors = validateLyricEssayStoryConceptOption(candidate, form, conceptValidationContext(selectedConcept));
-            if (candidate?.premise === selectedConcept.premise) errors.push("replacement concept must materially change the rejected situation");
-          } catch (error) {
-            errors.push(raiseRouteFailure(error));
-          }
-          record.storyConceptRefreshAttempts.push({ form, attempt: refreshAttempt, rejectedPremises, candidate, errors, response });
-          if (!errors.length) replacement = candidate;
-          await saveRecord();
-          replacementFeedback = [
-            replacementFeedback,
-            ...errors.map(error => "Validation: " + error)
-          ].filter(Boolean).join("\n");
-        }
-        if (replacement) {
-          selectedConcept = replacement;
-          storyConceptOptions.options[conceptIndex] = replacement;
-          storyConceptOptions.recommendedIndex = conceptIndex;
-          record.storyConceptOptions = storyConceptOptions;
-          await saveRecord();
-        } else {
-          errors.push("could not generate a valid replacement for the repeatedly rejected story concept");
-          replacementFailed = true;
-        }
-      }
-      if (replacementFailed) {
-        const failureNotes = record.storyConceptRefreshAttempts
-          .filter(item => Array.isArray(item.rejectedPremises) && item.rejectedPremises.includes(selectedConcept.premise))
-          .flatMap(item => Array.isArray(item.errors) ? item.errors : []);
-        errors.push(...failureNotes.map(error => "replacement concept: " + error));
-        record.treatmentAttempts.push({
-          attempt,
-          conceptIndex,
-          selectedConcept,
-          replaceConcept: true,
-          candidate: null,
-          review: "",
-          reviewResult: null,
-          arcReview: "",
-          arcReviewResult: null,
-          errors: [...new Set(errors)],
-          response: ""
-        });
-        resetRejectedLyricEssayStoryDraft(record);
-        await saveRecord();
-        feedback = buildLyricEssayRefineryFeedback(record.treatmentAttempts.slice(-3));
-        continue;
-      }
-      const preserveSelectedConcept = Boolean(feedback && previousTreatmentAttempt && previousTreatmentAttempt.replaceConcept !== true && previousConceptIndex === conceptIndex);
-      const attemptOptions = { ...validationOptions, selectedConcept };
-      try {
-        let skeleton = record.storySkeleton ?? null;
-        let skeletonErrors = validateLyricEssayStorySkeleton(skeleton, attemptOptions);
-        if (skeletonErrors.length) {
-          const foundationOptions = { ...attemptOptions, sectionIds: [] };
-          let foundation = record.storyFoundation ?? null;
-          let foundationErrors = validateLyricEssayStorySkeleton(foundation, foundationOptions);
-          if (foundationErrors.length) {
-            outlineResponse = await callJson({
-              systemPrompt: buildLyricEssayStorySkeletonPrompt({
-                character: profile.character,
-                style: profile.imageStyle,
-                interpretation: profile.story?.interpretation,
-                teachingCard,
-                sectionMeanings: meaningAnalysis.sections,
-                primaryFocus: validationOptions.primaryFocus,
-                forbiddenMotifs: profile.story?.forbiddenMotifs,
-                fixedCast,
-                selectedConcept,
-                feedback,
-                preserveSelectedConcept,
-                includeSectionArc: false
-              }),
-              userText: (fixedCast.length
-                ? "Write a fresh song-specific story foundation using the exact accepted cast names. Use names consistently without forcing every person into every sentence. "
-                : preserveSelectedConcept
-                  ? "Repair only the named validation failures while preserving the selected story concept and its exact human situation. "
-                : feedback
-                  ? "Start a new song-specific story foundation from scratch. Do not repair or continue the previously rejected plot; preserve only the song's teaching. "
-                  : "Choose a song-specific story foundation from the complete meaning map. ") + (feedback ? `\nFailure notes only; do not reuse their story details:\n${feedback}` : ""),
-              schema: foundationSchema,
-              maxTokens: 1600,
-              temperature: 0.68
-            });
-            foundation = parseNarrativeStoryReply(outlineResponse);
-            if (foundation && typeof foundation === "object" && !Array.isArray(foundation)) {
-              foundation.motifs = sanitizeLyricEssayStoryMotifs(foundation.motifs, profile.story?.forbiddenMotifs);
-            }
-            candidate = foundation;
-            foundationErrors = validateLyricEssayStorySkeleton(foundation, foundationOptions);
-            const generatedCast = validFixedCast(foundation?.cast);
-            const retainedCast = retainStableStoryCast(generatedCast, {
-              character: profile.character,
-              primaryFocus: profile.story?.primaryFocus
-            });
-            if (!record.storyCast && retainedCast) record.storyCast = retainedCast;
-            if (fixedCast.length && JSON.stringify(foundation?.cast?.map(person => person.role)) !== JSON.stringify(fixedCast.map(person => person.role))) {
-              foundationErrors.push("story foundation must keep the exact accepted cast names: " + fixedCast.map(person => person.role).join(", "));
-            }
-            record.storyFoundation = foundationErrors.length ? null : foundation;
-            await saveRecord();
-          }
-          if (foundationErrors.length) errors.push(...foundationErrors);
-          if (!foundationErrors.length) {
-            const arcSections = [];
-            for (const [index, sectionId] of sectionIds.entries()) {
-              let arcSection = record.storyArcSections[sectionId] ?? null;
-              let arcErrors = validateLyricEssayStoryArcSection(arcSection, sectionId, arcSections, { cast: foundation.cast });
-              if (arcErrors.length) {
-                const arcAttempts = record.storyArcAttempts[sectionId] ?? [];
-                record.storyArcAttempts[sectionId] = arcAttempts;
-                const sourceSection = sectionSource.get(sectionId) ?? { id: sectionId, lines: [] };
-                const meaningSection = meaningAnalysis.sections.find(item => item.sectionId === sectionId);
-                const sectionFeedback = [
-                  feedback,
-                  ...arcAttempts.slice(-2).flatMap(item => Array.isArray(item.errors) ? item.errors : []),
-                  ...arcErrors
-                ].filter(Boolean).join("; ");
-                let arcResponse = "";
-                let arcCandidate = null;
-                try {
-                  arcResponse = await callJson({
-                    systemPrompt: "Plan one lyric-specific story arc entry at a time. The viewer should understand the song through the human action and its consequence. Return only the requested section arc entry.",
-                    userText: buildLyricEssayStoryArcSectionPrompt({
-                      sectionId,
-                      sectionLyrics: sourceSection.lines ?? [],
-                      sectionMeaning: meaningSection ? `${meaningSection.focus}: ${meaningSection.meaning}` : "",
-                      foundation,
-                      previousSections: arcSections,
-                      teachingCard,
-                      feedback: sectionFeedback
-                    }),
-                    schema: storyArcSectionSchemas[index],
-                    maxTokens: 850,
-                    temperature: 0.55
-                  });
-                  arcCandidate = parseNarrativeStoryReply(arcResponse);
-                  arcErrors = validateLyricEssayStoryArcSection(arcCandidate, sectionId, arcSections, { cast: foundation.cast });
-                } catch (error) {
-                  arcErrors.push(raiseRouteFailure(error));
-                }
-                arcAttempts.push({ attempt: arcAttempts.length + 1, candidate: arcCandidate, errors: arcErrors, response: arcResponse });
-                if (!arcErrors.length) record.storyArcSections[sectionId] = arcCandidate;
-                await saveRecord();
-              }
-              if (arcErrors.length) {
-                errors.push(...arcErrors);
-                break;
-              }
-              arcSections.push(record.storyArcSections[sectionId] ?? arcSection);
-            }
-            if (!errors.length && arcSections.length === sectionIds.length) {
-              skeleton = { ...foundation, sectionArc: arcSections };
-              skeletonErrors = validateLyricEssayStorySkeleton(skeleton, attemptOptions);
-              candidate = skeleton;
-              errors.push(...skeletonErrors);
-              record.storySkeleton = skeletonErrors.length ? null : skeleton;
-              await saveRecord();
-            } else skeletonErrors = errors;
-          } else skeletonErrors = foundationErrors;
-        }
-        if (skeletonErrors.length) errors.push(...skeletonErrors);
-        if (skeleton && typeof skeleton === "object" && !Array.isArray(skeleton)) {
-          const arcReviewRaw = await callJson({
-            systemPrompt: "You independently review the whole-song story arc for song comprehension, meaningful escalation, and repetitive activity. Do not rewrite it.",
-            userText: buildLyricEssayTreatmentReviewPrompt({ sections, sectionMeanings: meaningAnalysis.sections, teachingCard, treatment: skeleton }),
-            schema: treatmentReviewSchema,
-            maxTokens: 1000
-          });
-          arcReview = parseNarrativeStoryReply(arcReviewRaw);
-          errors.push(...validateLyricEssayTreatmentReview(arcReview));
-          if (arcReview.pass === false) errors.push(...arcReview.notes.map(note => "story-arc review: " + note));
-          if (arcReview.pass === true && !errors.length) arcReviewNote = "PASS: independent whole-song arc review";
-          if (arcReview && !arcReview.pass) {
-            review = arcReview;
-            arcReviewNote = "REVISE: " + (Array.isArray(arcReview.notes) ? arcReview.notes.join("; ") : "story arc review did not pass");
-          }
-        }
-        if (!errors.length) {
-          const sectionDetails = [];
-          for (const sectionId of sectionIds) {
-            const savedSection = record.sectionTreatments[sectionId];
-            let sectionErrors = validateLyricEssaySectionTreatment(savedSection, sectionId, validationOptions);
-            sectionErrors.push(...validateLyricEssaySectionNovelty(savedSection, sectionDetails));
-            if (sectionErrors.length) {
-              const sourceSection = sectionSource.get(sectionId) ?? { id: sectionId, lines: [] };
-              const sectionAttempts = record.sectionTreatmentAttempts[sectionId] ?? [];
-              record.sectionTreatmentAttempts[sectionId] = sectionAttempts;
-              if (sectionAttempts.length >= stageLimit) {
-                errors.push(...sectionErrors.map(error => `${sectionId} detail retry limit reached: ${error}`));
-                break;
-              }
-              const meaningSection = meaningAnalysis.sections.find(item => item.sectionId === sectionId);
-              const sectionMeaning = meaningSection ? `${meaningSection.focus}: ${meaningSection.meaning}` : "";
-              let sectionResponse = "";
-              let sectionCandidate = null;
-              try {
-                sectionResponse = await callJson({
-                  systemPrompt: "Write one short lyric-specific story treatment section. Follow the accepted whole-song story foundation and return only the requested section fields.",
-                  userText: buildLyricEssaySectionTreatmentPrompt({
-                    skeleton,
-                    section: { ...sourceSection, id: sectionId },
-                    meaning: sectionMeaning,
-                    arcSection: (Array.isArray(skeleton.sectionArc) ? skeleton.sectionArc : []).find(item => item.sectionId === sectionId) ?? {},
-                    teachingCard,
-                    previousSections: sectionDetails.map(detail => ({
-                      sectionId: detail.sectionId,
-                      action: detail.action,
-                      change: detail.change
-                    })),
-                    style: profile.imageStyle,
-                    feedback: [feedback, sectionErrors.join("; ")].filter(Boolean).join("; ")
-                  }),
-                  schema: buildLyricEssaySectionTreatmentSchema(sectionId),
-                  maxTokens: 1000,
-                  temperature: 0.45
-                });
-                sectionCandidate = parseNarrativeStoryReply(sectionResponse);
-                sectionErrors = validateLyricEssaySectionTreatment(sectionCandidate, sectionId, validationOptions);
-                sectionErrors.push(...validateLyricEssaySectionNovelty(sectionCandidate, sectionDetails));
-              } catch (error) {
-                sectionErrors.push(raiseRouteFailure(error));
-              }
-              sectionAttempts.push({ attempt: sectionAttempts.length + 1, candidate: sectionCandidate, errors: sectionErrors, response: sectionResponse });
-              if (!sectionErrors.length) {
-                record.sectionTreatments[sectionId] = sectionCandidate;
-                sectionDetails.push(sectionCandidate);
-              } else errors.push(...sectionErrors);
-              await saveRecord();
-            } else sectionDetails.push(savedSection);
-          }
-          candidate = { ...skeleton, sections: sectionDetails };
-          if (sectionDetails.length !== sectionIds.length && !errors.length) errors.push("section treatment must cover every song section");
-          if (!errors.length) errors.push(...validateLyricEssayTreatment(candidate, sectionedCuts, validationOptions));
-        }
-        if (!errors.length) {
-          const reviewRaw = await callJson({
-            systemPrompt: "You independently judge whether a proposed music-video story makes its song understandable. Apply the review criteria strictly; do not rewrite the treatment.",
-            userText: buildLyricEssayTreatmentReviewPrompt({ sections, sectionMeanings: meaningAnalysis.sections, teachingCard, treatment: candidate }),
-            schema: treatmentReviewSchema,
-            maxTokens: 1200
-          });
-          review = parseNarrativeStoryReply(reviewRaw);
-          errors.push(...validateLyricEssayTreatmentReview(review));
-          if (review.pass === false) errors.push(...review.notes.map(note => "comprehension review: " + note));
-          if (review.pass === true && !errors.length) reviewNote = "PASS: independent song-comprehension review";
-        }
-      } catch (error) {
-        errors.push(raiseRouteFailure(error));
-      }
-      if (review && !review.pass) reviewNote = "REVISE: " + (Array.isArray(review.notes) ? review.notes.join("; ") : "review did not pass");
-      const conceptRejection = shouldReplaceLyricEssayStoryConcept(record.treatmentAttempts, selectedConcept, {
-        reviewRejected: review?.pass === false || arcReview?.pass === false,
-        errors
-      });
-      record.treatmentAttempts.push({ attempt, conceptIndex, selectedConcept, replaceConcept: conceptRejection, candidate, review: reviewNote, reviewResult: review, arcReview: arcReviewNote, arcReviewResult: arcReview, errors, response: outlineResponse });
-      if (!errors.length) {
-        record.treatment = candidate;
-        treatment = candidate;
-        record.treatmentReview = review;
-        treatmentReview = review;
-      } else if (conceptRejection) {
-        resetRejectedLyricEssayStoryDraft(record);
-      } else {
-        record.treatment = null;
-        record.treatmentReview = null;
-      }
-      await saveRecord();
-      if (treatment) break;
-      const latestAttempt = record.treatmentAttempts.at(-1);
-      feedback = latestAttempt.replaceConcept
-        ? buildLyricEssayRefineryFeedback(record.treatmentAttempts.slice(-3))
-        : buildLyricEssayDeterministicRepairFeedback(latestAttempt.errors);
-    }
-    treatmentErrors = [
-      ...validateLyricEssayTreatment(treatment, sectionedCuts, validationOptions),
-      ...(!treatmentReview?.pass ? ["treatment has not passed the independent song-comprehension review"] : [])
-    ];
-  }
-  if (!treatment || treatmentErrors.length) throw new Error(`narrative treatment did not pass after ${stageLimit} attempts; see ${refineryPath}`);
-
-  const grouped = new Map(sectionIds.map(sectionId => [sectionId, sectionedCuts.filter(cut => cut.sectionId === sectionId)]));
-  const outputs = new Map();
-  const sceneSummaries = (additionalBeats = []) => storySceneSummaries([...outputs.values()].flat().concat(additionalBeats));
-
-  const draftSection = async (sectionId, sectionNumber, { force = false, extraFeedback = "" } = {}) => {
-    const cuts = grouped.get(sectionId) ?? [];
-    const sourceSection = sectionSource.get(sectionId) ?? { id: sectionId, lines: [] };
-    const localOptions = { ...validationOptions };
-    const savedBeats = record.sectionBeats[sectionId];
-    const acceptedBeats = [];
-    const attemptMap = record.sectionAttempts[sectionId] ?? {};
-    record.sectionAttempts[sectionId] = attemptMap;
-    for (const cut of cuts) {
-      const previousScenes = sceneSummaries(acceptedBeats);
-      const savedBeat = (Array.isArray(savedBeats) ? savedBeats : []).find(beat => Number(beat?.cutIndex) === Number(cut.index));
-      if (!force && savedBeat && !validateLyricEssaySectionBeats([savedBeat], [cut], treatment, { ...localOptions, previousScenes }).length) {
-        acceptedBeats.push(savedBeat);
-        continue;
-      }
-      const attempts = attemptMap[String(cut.index)] ?? [];
-      attemptMap[String(cut.index)] = attempts;
-      let feedback = [buildLyricEssayRefineryFeedback(attempts.slice(-3)), extraFeedback].filter(Boolean).join("\n");
-      let acceptedBeat = null;
-      for (let attempt = attempts.length + 1; attempt <= stageLimit + 2; attempt += 1) {
-        let raw = "";
-        let candidate = null;
-        let beatBatch = [];
-        let errors = [];
-        const sectionPrompt = buildLyricEssaySectionBeatPrompt({
-          character: profile.character,
-          style: profile.imageStyle,
-          identityLocks: profile.identityLocks,
-          treatment,
-          section: { ...sourceSection, sectionId },
-          cuts: [cut],
-          previousScenes: sceneSummaries(acceptedBeats),
-          feedback
-        });
-        try {
-          raw = await callJson({
-            systemPrompt: sectionPrompt,
-            userText: `Write exactly one beat for lyric cut ${cut.index} in ${sectionId}.`,
-            schema: buildLyricEssaySectionBeatSchema([cut], treatment.motifs),
-            maxTokens: 1200
-          });
-          candidate = parseNarrativeStoryReply(raw);
-          beatBatch = Array.isArray(candidate?.beats) ? candidate.beats : [];
-          if (beatBatch.length === 1) beatBatch[0].sceneId = `s${String(sectionNumber).padStart(2, "0")}-c${String(cut.index).padStart(3, "0")}`;
-          errors = validateLyricEssaySectionBeats(beatBatch, [cut], treatment, {
-            ...localOptions,
-            previousScenes: sceneSummaries(acceptedBeats)
-          });
-        } catch (error) {
-          errors.push(raiseRouteFailure(error));
-        }
-        attempts.push({ attempt, candidate, errors, response: raw });
-        if (!errors.length) {
-          acceptedBeat = beatBatch[0];
-          break;
-        }
-        feedback = buildLyricEssayRefineryFeedback(attempts.slice(-3));
-        await saveRecord();
-      }
-      if (!acceptedBeat) throw new Error(`lyric cut ${cut.index} in ${sectionId} did not pass after ${stageLimit + 2} attempts; see ${refineryPath}`);
-      acceptedBeats.push(acceptedBeat);
-      record.sectionBeats[sectionId] = acceptedBeats;
-      await saveRecord();
-    }
-    record.sectionBeats[sectionId] = acceptedBeats;
-    const qualified = qualifyStorySceneIds(acceptedBeats, sectionNumber);
-    outputs.set(sectionId, qualified);
-    return qualified;
-  };
-
-  let repairTargets = new Set();
-  let globalFeedback = "";
-  for (let pass = record.attempts.length + 1; pass <= 3; pass += 1) {
-    for (const [index, sectionId] of sectionIds.entries()) {
-      await draftSection(sectionId, index + 1, {
-        force: repairTargets.has(sectionId),
-        extraFeedback: repairTargets.has(sectionId) ? globalFeedback : ""
-      });
-    }
-    const beats = sectionIds.flatMap(sectionId => outputs.get(sectionId) ?? []);
-    const candidate = { ...treatment, beats };
-    const errors = validateLyricEssayStoryPlan(candidate, sectionedCuts, validationOptions);
-    record.attempts.push({ attempt: pass, candidate, errors, review: errors.join("; "), verdict: errors.length ? "REVISE" : "PASS" });
-    await saveRecord();
     if (!errors.length) {
-      await fs.writeFile(`${storyPath}.tmp`, `${JSON.stringify({
-        songId,
-        model,
-        sourceSignature,
-        plannerVersion,
-        acceptedAt: new Date().toISOString(),
-        story: candidate
-      }, null, 2)}\n`, "utf8");
-      await fs.rename(`${storyPath}.tmp`, storyPath);
+      const document = { songId, model, plannerVersion, sourceSignature, acceptedAt: new Date().toISOString(), plan: candidate };
+      await fs.writeFile(`${planPath}.tmp`, `${JSON.stringify(document, null, 2)}\n`, "utf8");
+      await fs.rename(`${planPath}.tmp`, planPath);
       return candidate;
     }
-    if (pass === 3) break;
-    globalFeedback = errors.join("; ");
-    const sceneNames = errors.flatMap(error => [...String(error).matchAll(/scene\s+(s\d{2}-g\d{2})/giu)].map(match => match[1]));
-    const offendingSections = new Set(sceneNames.map(sceneId => candidate.beats.find(beat => beat.sceneId === sceneId)?.sectionId).filter(Boolean));
-    repairTargets = new Set();
-    if (!offendingSections.size) {
-      for (const sectionId of sectionIds) repairTargets.add(sectionId);
-    } else {
-      for (const sectionId of offendingSections) {
-        const index = sectionIds.indexOf(sectionId);
-        repairTargets.add(sectionId);
-        if (sectionIds[index + 1]) repairTargets.add(sectionIds[index + 1]);
-      }
-    }
+    feedback = "Revise only these checks and return the complete JSON plan again: " + errors.join("; ");
   }
-
-  throw new Error(`narrative story plan did not pass after sectional repair; see ${refineryPath}`);
-}
-
-async function promptSceneCuts({ songId, timeline, selectedCuts, profile, storyPlan, sectionedCuts, runRoot }) {
-  const filename = path.join(runRoot, "scene-prompts.json");
-  let saved = {};
-  if (fsSync.existsSync(filename)) {
-    const document = await readJson(filename);
-    if (document?.scenes && typeof document.scenes === "object") saved = document.scenes;
+  const completeDraft = [...record.attempts].reverse().find(item =>
+    item?.candidate && validateLyricPoemPlan(item.candidate, sectionedCuts, validationOptions).length === 0
+  );
+  if (completeDraft) {
+    const document = {
+      songId, model, plannerVersion, sourceSignature,
+      acceptedAt: new Date().toISOString(),
+      acceptedWithWarnings: completeDraft.errors ?? [],
+      plan: completeDraft.candidate
+    };
+    await fs.writeFile(`${planPath}.tmp`, `${JSON.stringify(document, null, 2)}\n`, "utf8");
+    await fs.rename(`${planPath}.tmp`, planPath);
+    return completeDraft.candidate;
   }
-  const selected = new Set(selectedCuts.map(cut => Number(cut.index)));
-  const promptCuts = timeline.map(cut => ({ ...cut, obText: cut.text }));
-  const fullScript = buildDistinctFullScript(promptCuts);
-  const baseInstruction = buildDenseScenePromptInstruction({
-    character: profile.character,
-    identityLocks: profile.identityLocks,
-    wardrobe: profile.wardrobe,
-    imageStyle: profile.imageStyle,
-    interpretation: profile.story?.interpretation,
-    forbiddenVisuals: profile.story?.forbiddenVisuals
-  });
-  const storySignature = crypto.createHash("sha256").update(JSON.stringify(storyPlan)).digest("hex");
-  const model = profile.story?.sceneModel || profile.motionModel || profile.story?.model || resolveTextModel(process.env.PYA_MIND_MODEL || "");
-  const host = process.env.OLLAMA_HOST || "http://localhost:11434";
-  const history = [];
-  let changed = false;
-
-  for (let index = 0; index < timeline.length; index += 1) {
-    const cut = timeline[index];
-    const key = String(cut.index);
-    const sectionedCut = sectionedCuts.find(item => Number(item.index) === Number(cut.index));
-    const storyBeat = storyPlan.beats.find(item => Number(item.cutIndex) === Number(cut.index));
-    const storySection = storyPlan.sections.find(item => item.sectionId === sectionedCut?.sectionId);
-    const prior = saved[key];
-    if (prior && String(prior.lyric ?? "") === cut.text && prior.storySignature === storySignature) {
-      history.push(String(prior.prompt ?? ""));
-      if (history.length > 2) history.shift();
-      continue;
-    }
-    if (!selected.has(Number(cut.index))) continue;
-    const acceptedStoryContext = JSON.stringify({
-      lesson: storyPlan.lesson,
-      logline: storyPlan.logline,
-      cast: storyPlan.cast,
-      section: storySection ? { sectionId: storySection.sectionId, setting: storySection.setting } : null,
-      beat: storyBeat
-    }, null, 2);
-    const systemPrompt = `${baseInstruction}\n\nThe accepted story plan for the whole film and this cut is:\n${acceptedStoryContext}`;
-    const cutInput = buildPromptifyPacket({
-      cuts: promptCuts,
-      index,
-      instruction: systemPrompt,
-      fullScript,
-      previousPrompts: history,
-      packetTemplate: densePromptPacketTemplate()
-    });
-    const prompt = await callManagedPromptMind({
-      host,
-      model,
-      systemPrompt,
-      cutText: cutInput,
-      vramRequiredMb: profile.story?.sceneVramRequiredMb || profile.motionVramRequiredMb,
-      deviceId: profile.story?.sceneDeviceId || profile.motionDeviceId
-    });
-    saved[key] = { lyric: cut.text, sectionId: sectionedCut?.sectionId ?? "", storySignature, prompt };
-    history.push(prompt);
-    if (history.length > 2) history.shift();
-    changed = true;
-    await ensureDirectory(path.dirname(filename));
-    await fs.writeFile(`${filename}.tmp`, `${JSON.stringify({ songId, scenes: saved }, null, 2)}\n`, "utf8");
-    await fs.rename(`${filename}.tmp`, filename);
-  }
-
-  if (!changed && !fsSync.existsSync(filename)) {
-    await ensureDirectory(path.dirname(filename));
-    await fs.writeFile(filename, `${JSON.stringify({ songId, scenes: saved }, null, 2)}\n`, "utf8");
-  }
-  return new Map(Object.entries(saved).map(([index, entry]) => [Number(index), String(entry?.prompt ?? "")]));
+  throw new Error(`lyric-led visual-poem plan did not pass after one repair; see ${refineryPath}`);
 }
 
 async function planVisionMotionPrompts({ songId, selectedCuts, profile, storyPlan, sectionedCuts, scenePrompts, imageFiles, host, runRoot }) {
@@ -1483,7 +537,7 @@ async function planVisionMotionPrompts({ songId, selectedCuts, profile, storyPla
       `current_cut: ${cut.text}`,
       `story_visual_proposition: ${storyPlan.visualProposition || storyPlan.logline || ""}`,
       `section_context: ${JSON.stringify(storySection ? { sectionId: storySection.sectionId, setting: storySection.setting, lyricIdea: storySection.lyricIdea, action: storySection.action, change: storySection.change } : null)}`,
-      `current_story_beat: ${JSON.stringify(storyBeat ? { action: storyBeat.action, consequence: storyBeat.consequence, setting: storyBeat.setting, yinianaVisible: storyBeat.yinianaVisible, performance: storyBeat.performance } : null)}`,
+      `current_visual_beat: ${JSON.stringify(storyBeat ? { action: storyBeat.action, meaning: storyBeat.meaning, consequence: storyBeat.consequence, setting: storyBeat.setting, yinianaVisible: storyBeat.yinianaVisible, performance: storyBeat.performance } : null)}`,
       ...(sceneBeats.length ? [`all_actions_in_this_scene: ${JSON.stringify(sceneBeats.map(item => ({ action: item.action, meaning: item.meaning, consequence: item.consequence })))}`] : []),
       `scene_plan: ${scenePlan || "Let the visible still and lyric determine the action."}`,
       ...(previousMotion.length ? [`earlier_motion_prompts: ${previousMotion.join(" | ")}`] : []),
@@ -1495,7 +549,7 @@ async function planVisionMotionPrompts({ songId, selectedCuts, profile, storyPla
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const retryContext = attempt === 0
         ? context
-        : `${context}\nCorrection: the previous draft was rejected because ${lastError?.message ?? "it did not follow the current beat"}. Rewrite it as a concrete 35-to-70-word sequence for this exact scene. Use the attached image as evidence for visible objects, positions, lighting, and camera feasibility. Carry the accepted action sequence through this scene without inventing a new plot event. Do not reuse an earlier scene's movement or camera direction. Keep the motion text free of facial or vocal direction; the fixed optional singing cue is handled separately.`;
+        : `${context}\nCorrection: the previous draft was rejected because ${lastError?.message ?? "it did not follow the current visual beat"}. Rewrite it as a concrete 35-to-70-word sequence for this exact scene. Use the attached image as evidence for visible objects, positions, lighting, and camera feasibility. Carry the visual action through this shot without inventing a new plot event. Do not reuse an earlier scene's movement or camera direction. Keep the motion text free of facial or vocal direction; the fixed optional singing cue is handled separately.`;
       try {
         motionPrompt = validateMotionPromptForBeat(await callManagedVisionMind({
           host,
@@ -1754,13 +808,6 @@ async function burnCaptionsAndHeading({ rawVideo, alignedSrt, profile, runRoot }
 
 async function runFullRender({ songId, profile, workflowPrompt, storyPlan, sectionedCuts, scenePrompts, assets, timeline, proofCuts, runRoot, sceneCanvasImage, identityReferenceImage, host, runKey }) {
   const proofDirectory = path.join(runRoot, "proofs");
-  for (const cut of proofCuts) {
-    const proofPath = path.join(proofDirectory, `scene-${String(cut.index).padStart(3, "0")}.png`);
-    if (!fsSync.existsSync(proofPath)) {
-      throw new Error("run proof mode and review its identity frames before starting the full render");
-    }
-  }
-
   const sceneDirectory = path.join(runRoot, "scenes");
   const clipDirectory = path.join(runRoot, "clips");
   await ensureDirectory(sceneDirectory);
@@ -1791,8 +838,9 @@ async function runFullRender({ songId, profile, workflowPrompt, storyPlan, secti
     imagePromptByCut.set(cut.index, prompt);
     scenePlanByCut.set(cut.index, sceneDescription);
     if (!fsSync.existsSync(scenePath)) {
-      if (proofIndexes.has(cut.index)) {
-        await fs.copyFile(path.join(proofDirectory, `scene-${String(cut.index).padStart(3, "0")}.png`), scenePath);
+      const proofPath = path.join(proofDirectory, `scene-${String(cut.index).padStart(3, "0")}.png`);
+      if (proofIndexes.has(cut.index) && fsSync.existsSync(proofPath)) {
+        await fs.copyFile(proofPath, scenePath);
       } else {
         await renderImageEdit({
           host,
@@ -1971,7 +1019,7 @@ export async function main(argv = process.argv) {
     profile
   });
   const runKey = `${songId}/${path.basename(runRoot)}`;
-  const storyPlan = await refineNarrativeStory({
+  const storyPlan = await planLyricPoem({
     songId,
     profile,
     sections: lyricSections,
@@ -1985,8 +1033,8 @@ export async function main(argv = process.argv) {
     songId,
     scenes: visualScenes
   }, null, 2)}\n`, "utf8");
-  if (mode === "story") {
-    process.stdout.write(`${path.join(runRoot, "story-plan.json")}\n`);
+  if (mode === "story" || mode === "plan") {
+    process.stdout.write(`${path.join(runRoot, "visual-poem-plan.json")}\n`);
     process.stdout.write(`${path.join(runRoot, "scene-manifest.json")}\n`);
     return;
   }
@@ -2027,12 +1075,6 @@ export async function main(argv = process.argv) {
       ? ["TextEncodeFibo2"]
       : ["TextEncodeQwenImageEditPlus"]);
 
-  if (mode === "render") {
-    for (const cut of proofCuts) {
-      const proofPath = path.join(runRoot, "proofs", `scene-${String(cut.index).padStart(3, "0")}.png`);
-      if (!fsSync.existsSync(proofPath)) throw new Error("run proof mode and review its identity frames before starting the full render");
-    }
-  }
   const scenePrompts = new Map(visualScenes.map(scene => [scene.index, buildLyricEssaySceneDescription(scene)]));
 
   const sceneCanvasImage = path.join(runRoot, "scene-canvas.png");

@@ -1,7 +1,7 @@
 {
   "character": "Yiniana",
-  "promptVersion": 151,
-  "presentationMode": "photoreal-lyric-essay",
+  "promptVersion": 152,
+  "presentationMode": "photoreal-visual-lyric-poem",
   "comfyModelRoot": "~/services/comfyui/comfyui/models",
   "identityImage": "~/Music/claudia/images/Yiniana_1360x752.png",
   "motionModel": "qwen3.5:9b",
