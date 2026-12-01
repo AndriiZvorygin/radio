@@ -830,11 +830,39 @@ function concatEscape(filename) {
   return String(filename).replace(/'/g, "'\\''");
 }
 
-async function assembleVideo({ clipFiles, audioPath, outputPath, width, height, fps, scratchDirectory }) {
+function timelineFrameCount(startSeconds, endSeconds, fps) {
+  const startFrame = Math.round(Number(startSeconds) * Number(fps));
+  const endFrame = Math.round(Number(endSeconds) * Number(fps));
+  const frameCount = endFrame - startFrame;
+  if (!Number.isFinite(frameCount) || frameCount < 1) {
+    throw new Error("video scene timing must cover at least one output frame");
+  }
+  return frameCount;
+}
+
+async function assembleVideo({ clipFiles, clipFrameCounts, audioPath, outputPath, width, height, fps, scratchDirectory }) {
   if (!clipFiles.length) throw new Error("cannot assemble a video without scene clips");
+  if (clipFrameCounts.length !== clipFiles.length) throw new Error("video clips and timeline frame counts must have the same length");
   await ensureDirectory(scratchDirectory);
+  const normalizedDirectory = path.join(scratchDirectory, "normalized");
+  await ensureDirectory(normalizedDirectory);
+  const normalizedFiles = [];
+  for (let index = 0; index < clipFiles.length; index += 1) {
+    const normalizedPath = path.join(normalizedDirectory, path.basename(clipFiles[index]));
+    if (!fsSync.existsSync(normalizedPath)) {
+      const frameCount = clipFrameCounts[index];
+      await ffmpegRun([
+        "-v", "error", "-y", "-i", clipFiles[index],
+        "-map", "0:v:0",
+        "-vf", `fps=${fps},tpad=stop_mode=clone:stop_duration=12,trim=end_frame=${frameCount},setpts=PTS-STARTPTS,scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1`,
+        "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
+        normalizedPath
+      ]);
+    }
+    normalizedFiles.push(normalizedPath);
+  }
   const concatFile = path.join(scratchDirectory, "clips.txt");
-  const lines = clipFiles.map(filename => `file '${concatEscape(filename)}'`);
+  const lines = normalizedFiles.map(filename => `file '${concatEscape(filename)}'`);
   await fs.writeFile(concatFile, `${lines.join("\n")}\n`, "utf8");
   await ensureDirectory(path.dirname(outputPath));
   await ffmpegRun([
@@ -842,8 +870,7 @@ async function assembleVideo({ clipFiles, audioPath, outputPath, width, height, 
     "-f", "concat", "-safe", "0", "-i", concatFile,
     "-i", audioPath,
     "-map", "0:v:0", "-map", "1:a:0",
-    "-vf", `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,fps=${fps}`,
-    "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+    "-c:v", "copy",
     "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", outputPath
   ]);
 }
@@ -966,6 +993,7 @@ async function runFullRender({ songId, profile, workflowPrompt, storyPlan, secti
     uploadedSilentAudio = await uploadComfyInput(host, silentAudioPath, { kind: "audio", subfolder: `slopcannon/${runKey}` });
   }
   const clipFiles = [];
+  const clipFrameCounts = [];
   for (const intro of buildVideoIntroSegments(timeline[0].sourceStart)) {
     const introName = `clip-intro-${String(intro.index).padStart(3, "0")}.mp4`;
     const introPath = path.join(clipDirectory, introName);
@@ -1001,6 +1029,7 @@ async function runFullRender({ songId, profile, workflowPrompt, storyPlan, secti
       await downloadComfyOutput(host, media, introPath);
     }
     clipFiles.push(introPath);
+    clipFrameCounts.push(timelineFrameCount(intro.sourceStart, intro.sourceStart + intro.sourceDuration, profile.video.fps));
   }
   for (let i = 0; i < timeline.length; i += 1) {
     const cut = timeline[i];
@@ -1038,12 +1067,14 @@ async function runFullRender({ songId, profile, workflowPrompt, storyPlan, secti
       await downloadComfyOutput(host, media, clipPath);
     }
     clipFiles.push(clipPath);
+    clipFrameCounts.push(timelineFrameCount(cut.timelineStart, cut.timelineEnd, profile.video.fps));
   }
 
   const rawVideo = path.join(runRoot, "music-video-raw.mp4");
   if (!fsSync.existsSync(rawVideo)) {
     await assembleVideo({
       clipFiles,
+      clipFrameCounts,
       audioPath: assets.audioPath,
       outputPath: rawVideo,
       width: profile.video.width,
