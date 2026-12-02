@@ -37,7 +37,23 @@
       "metal gate as a symbol",
       "lantern as a symbol"
     ],
-    "forbiddenMotifs": []
+    "forbiddenMotifs": [
+      "stone",
+      "wall",
+      "dust",
+      "lantern",
+      "crack",
+      "armor",
+      "door",
+      "doorway",
+      "gate",
+      "angel",
+      "rain",
+      "droplet",
+      "flower",
+      "rose",
+      "open palms as a symbol"
+    ]
   },
   "identityLocks": [],
   "wardrobe": "",

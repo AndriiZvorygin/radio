@@ -540,10 +540,26 @@ async function planLyricPoem({ songId, profile, sections, sectionedCuts, teachin
           }
         }
       }
-      const normalizedOutline = String(JSON.stringify(outline ?? {})).toLocaleLowerCase("en-CA").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+      const depictedOutline = [
+        ...(Array.isArray(outline?.sections) ? outline.sections.flatMap(section => [section?.setting, section?.action]) : []),
+        ...(Array.isArray(outline?.motifs) ? outline.motifs : [])
+      ].join(" ").toLocaleLowerCase("en-CA").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
       for (const item of [...(config.forbiddenVisuals || []), ...(config.forbiddenMotifs || [])]) {
         const phrase = String(item ?? "").toLocaleLowerCase("en-CA").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-        if (phrase && normalizedOutline.includes(phrase)) errors.push("outline depicts a forbidden image or motif: " + item);
+        if (phrase && depictedOutline.includes(phrase)) errors.push("outline depicts a forbidden image or motif: " + item);
+      }
+      const sectionVisuals = Array.isArray(outline?.sections) ? outline.sections : [];
+      const distinctSettings = new Set(sectionVisuals.map(section => String(section?.setting ?? "")
+        .toLocaleLowerCase("en-CA").replace(/[^\p{L}\p{N}]+/gu, " ").trim()));
+      if (sectionVisuals.length >= 4 && distinctSettings.size < Math.min(4, Math.ceil(sectionVisuals.length * 0.6))) {
+        errors.push("visual treatment reuses settings across sections; use at least four distinct image settings");
+      }
+      const abstractImageSections = sectionVisuals.filter(section =>
+        /\b(?:abstract|geometric|shape|shapes|form|forms|glow\w*|light|gradient|color|colour|barrier|wall|gate|stone|dust|puls\w*|flowing\s+lines)\b/iu
+          .test(String(section?.setting ?? "") + " " + String(section?.action ?? ""))
+      );
+      if (sectionVisuals.length >= 4 && abstractImageSections.length > Math.ceil(sectionVisuals.length / 2)) {
+        errors.push("too many sections repeat abstract shapes, glowing light, or dissolving forms; vary foreground subjects across human scenes, places, objects, and natural images");
       }
       for (const person of Array.isArray(outline?.cast) ? outline.cast : []) {
         if (/\b(?:seeker|subject|protagonist|symbolic figure|generic figure)\b/iu.test(String(person?.role ?? ""))) {
@@ -559,7 +575,7 @@ async function planLyricPoem({ songId, profile, sections, sectionedCuts, teachin
         host,
         model,
         systemPrompt: "Correct the rejected music-video treatment. Follow the supplied lyric meaning, forbidden-image rules, and JSON schema. Return one corrected outline only.",
-        cutText: `${arcPrompt}\n\nOne correction is allowed. The previous outline failed these checks: ${outlineErrors.join("; ")}. Rewrite the complete outline without forbidden imagery or anonymous symbolic characters. Keep it concrete and lyric-led.\n\nRejected outline:\n${JSON.stringify(outline)}`,
+        cutText: `${arcPrompt}\n\nOne correction is allowed. The previous outline failed these checks: ${outlineErrors.join("; ")}. Rewrite the complete outline without forbidden imagery or anonymous symbolic characters. Keep it concrete and lyric-led. Use at least three distinct image approaches across sections; do not repeat abstract shapes, glowing light, or material transformations.\n\nRejected outline:\n${JSON.stringify(outline)}`,
         options: { temperature: 0.15, num_predict: 4000 },
         format: arcSchema,
         vramRequiredMb: config.vramRequiredMb,

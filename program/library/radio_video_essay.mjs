@@ -1574,7 +1574,7 @@ export function buildLyricPoemArcPrompt({ sections = [], teachingCard = "", inte
   return [
     "Read the whole song and make a concise visual treatment for a dense lyric video. Song comprehension comes first. This is a visual poem, not a required interpersonal drama: do not invent one protagonist, one everyday task, or one location and repeat it across the song.",
     "Translate each section's idea into its own clear, memorable visual situation. Use a connected story only when the lyrics naturally support one; linked vignettes, people-free images, visual metaphor, and ordinary human moments may be mixed. Let the lyrics choose the foreground subject and action. A lyric image may inspire a fresh visual metaphor, but do not turn it into the same literal prop or transformation on every return.",
-    "Summarize the lesson, visual proposition, and whole-song visual arc. For each section, state its distinct image approach and what it adds to the song's understanding. The sections should change the visual subject, event, place, scale, or point of view when the lyric changes. Do not substitute posture, breathing, facial expression, or lighting alone for a new visual idea. Repeated choruses must return with a different image or action that makes their meaning feel wider or clearer; the bridge must shift perspective; the final chorus must be the strongest synthesis; the outro must resolve it. Do not require every section to show a consequential human decision. List named recurring or one-off people only when useful (maximum five); give each a stable, visually distinct design. Use an empty cast when people do not help explain the lyrics.",
+    "Summarize the lesson, visual proposition, and whole-song visual arc. For each section, state its distinct image approach and what it adds to the song's understanding. The sections should change the visual subject, event, place, scale, or point of view when the lyric changes. Across the song, use at least three kinds of foreground image, chosen from human moments, places or landscapes, object details, and restrained symbolic illustrations. Do not make most sections variations on one abstract shape, glowing light, or dissolving material. Do not substitute posture, breathing, facial expression, or lighting alone for a new visual idea. Repeated choruses must return with a different image or action that makes their meaning feel wider or clearer; the bridge must shift perspective; the final chorus must be the strongest synthesis; the outro must resolve it. Do not require every section to show a consequential human decision. List named recurring or one-off people only when useful (maximum five); give each a stable, visually distinct design. Use an empty cast when people do not help explain the lyrics.",
     character ? `The configured character is ${character}, with a separate identity reference. They are optional and may be absent throughout; if included, keep them below two-thirds of lyric duration. The song's meaning selects the focal subjects.` : "No featured identity is configured. Choose the focal subjects from the song and keep the treatment independent of any recurring persona.",
     interpretation ? "Song interpretation, subordinate to the full lyrics:\n" + String(interpretation).trim() : "Follow the actual words and section order; do not invent claims beyond the lyrics.",
     teachingCard ? "Teaching principles, as secondary context:\n" + videoTeachingPrinciples(teachingCard) : "",
@@ -1694,10 +1694,7 @@ export function validateDenseLyricCutBeat(beat, {
   if (actionNeedsEvent(beat.action)) errors.push("story beat action must show a consequential event, not posture or a gesture alone");
   if (!LYRIC_ESSAY_COMPOSITIONS.includes(String(beat.composition ?? ""))) errors.push("story beat needs a camera composition");
   const promptWords = wordCount(beat.imagePrompt);
-  const promptSentences = String(beat.imagePrompt ?? "").match(/[^.!?]+[.!?]+/gu) ?? [];
   if (promptWords < 30 || promptWords > 70) errors.push("imagePrompt must contain 30 to 70 words");
-  const expectedPromptSentences = Array.isArray(beat.participants) && beat.participants.length ? 4 : 3;
-  if (promptSentences.length !== expectedPromptSentences) errors.push("imagePrompt must contain exactly " + expectedPromptSentences + " sentences for its visible cast");
   const names = (Array.isArray(beat.participants) ? beat.participants : []).map(participantKey);
   if (new Set(names).size !== names.length) errors.push("story beat repeats a participant");
   if (names.some(name => ["subject", "seeker", "protagonist", "figure"].includes(name))) errors.push("story beat uses an anonymous symbolic participant");
@@ -1712,7 +1709,7 @@ export function validateDenseLyricCutBeat(beat, {
     && (usedDuration + currentDuration) * 3 >= totalDuration * 2) {
     errors.push("configured character would reach or exceed two-thirds of song duration");
   }
-  const beatText = normalize(JSON.stringify(beat));
+  const beatText = normalize([beat.imagePrompt, beat.action, beat.setting, beat.staging, beat.motif].join(" "));
   const forbidden = [...(Array.isArray(forbiddenVisuals) ? forbiddenVisuals : []), ...(Array.isArray(forbiddenMotifs) ? forbiddenMotifs : [])];
   for (const item of forbidden) {
     const phrase = normalize(item);
@@ -1814,10 +1811,7 @@ export function validateLyricPoemPlan(plan, sectionedCuts = [], {
     }
     if (actionNeedsEvent(beat.action)) errors.push("visual beat " + cut.index + " must show a concrete action rather than a static pose or gesture alone");
     const promptWords = wordCount(beat.imagePrompt);
-    const promptSentences = String(beat.imagePrompt ?? "").match(/[^.!?]+[.!?]+/gu) ?? [];
     if (promptWords < 30 || promptWords > 70) errors.push("visual beat " + cut.index + " imagePrompt must contain 30 to 70 words");
-    const expectedPromptSentences = Array.isArray(beat.participants) && beat.participants.length ? 4 : 3;
-    if (promptSentences.length !== expectedPromptSentences) errors.push("visual beat " + cut.index + " imagePrompt must contain exactly " + expectedPromptSentences + " sentences for its visible cast");
     if (beat.motif !== undefined && typeof beat.motif !== "string") errors.push("visual beat " + cut.index + " motif must be text");
     if (!LYRIC_ESSAY_COMPOSITIONS.includes(String(beat.composition ?? ""))) errors.push("visual beat " + cut.index + " needs a camera composition");
     const names = (Array.isArray(beat.participants) ? beat.participants : []).map(participantKey);
@@ -1871,7 +1865,10 @@ export function validateLyricPoemPlan(plan, sectionedCuts = [], {
     }
     priorBeats.push(beat);
   }
-  const forbiddenText = normalize(JSON.stringify(plan));
+  const forbiddenText = normalize([
+    ...(Array.isArray(plan.sections) ? plan.sections.flatMap(section => [section?.setting, section?.action]) : []),
+    ...beats.flatMap(beat => [beat?.imagePrompt, beat?.action, beat?.setting, beat?.staging, beat?.motif])
+  ].join(" "));
   for (const forbidden of [...(Array.isArray(forbiddenVisuals) ? forbiddenVisuals : []), ...(Array.isArray(forbiddenMotifs) ? forbiddenMotifs : [])]) {
     const phrase = normalize(forbidden);
     if (phrase && forbiddenText.includes(phrase)) errors.push("visual poem plan includes a rejected image: " + forbidden);
