@@ -43,8 +43,6 @@ import {
   parseLyricSections
 } from "../program/library/radio_video_story.mjs";
 import {
-  buildLyricPoemArcPrompt,
-  buildLyricPoemArcSchema,
   buildDenseLyricCutPrompt,
   buildDenseLyricCutBeatSchema,
   validateDenseLyricCutBeat,
@@ -473,20 +471,10 @@ async function planLyricPoem({ songId, profile, sections, sectionedCuts, teachin
   const config = profile.story ?? {};
   const character = profile.character === null ? "" : String(profile.character ?? "Yiniana").trim();
   const model = config.model || profile.motionModel || "qwen3.8:27b";
-  const arcPrompt = buildLyricPoemArcPrompt({
-    sections,
-    teachingCard,
-    interpretation: config.interpretation,
-    character,
-    style: profile.imageStyle,
-    forbiddenVisuals: config.forbiddenVisuals,
-    forbiddenMotifs: config.forbiddenMotifs
-  });
-  const arcSchema = buildLyricPoemArcSchema(sections.map(section => ({ sectionId: section.id })));
   const cutSchema = buildDenseLyricCutBeatSchema();
-  const plannerVersion = "dense-lyric-cut-sequence-v6";
+  const plannerVersion = "dense-lyric-cut-sequence-v7-line-led";
   const sourceSignature = crypto.createHash("sha256")
-    .update(JSON.stringify({ songId, sections, sectionedCuts, teachingCard, plannerVersion, arcPrompt, arcSchema, cutSchema, model, character, style: profile.imageStyle }))
+    .update(JSON.stringify({ songId, sections, sectionedCuts, teachingCard, plannerVersion, cutSchema, model, character, style: profile.imageStyle, interpretation: config.interpretation, forbiddenVisuals: config.forbiddenVisuals, forbiddenMotifs: config.forbiddenMotifs }))
     .digest("hex");
   const validationOptions = {
     character,
@@ -508,89 +496,31 @@ async function planLyricPoem({ songId, profile, sections, sectionedCuts, teachin
   record.warnings ??= [];
   const host = process.env.OLLAMA_HOST || "http://localhost:11434";
   if (!record.outline) {
-    let response = await requestManagedPromptMind({
-      host,
-      model,
-      systemPrompt: "You are the treatment director for a dense lyric-led music video. Read the whole song, then return only the concise structured visual arc requested.",
-      cutText: arcPrompt,
-      options: { temperature: 0.25, num_predict: 3500 },
-      format: arcSchema,
-      vramRequiredMb: config.vramRequiredMb,
-      deviceId: config.deviceId,
-      targetHostId: config.targetHostId,
-      timeoutMs: 300000
-    });
-    const sectionIds = sections.map(section => String(section.id ?? ""));
-    const validateOutline = outline => {
-      const errors = [];
-      for (const field of ["lesson", "visualProposition", "visualArc", "finalChorusPayoff"]) {
-        if (typeof outline?.[field] !== "string" || !outline[field].trim()) errors.push("outline needs " + field);
-      }
-      if (!Array.isArray(outline?.sections) || outline.sections.length !== sectionIds.length) {
-        errors.push("outline must cover each lyric section");
-      } else {
-        const actualSectionIds = outline.sections.map(section => String(section?.sectionId ?? ""));
-        if (new Set(actualSectionIds).size !== actualSectionIds.length) errors.push("outline must use each lyric section once");
-        if (actualSectionIds.some((sectionId, index) => sectionId !== sectionIds[index])) errors.push("outline sections must follow lyric order");
-        for (const [index, section] of outline.sections.entries()) {
-          for (const field of ["setting", "lyricIdea", "action", "change"]) {
-            if (typeof section?.[field] !== "string" || !section[field].trim()) {
-              errors.push(`outline section ${sectionIds[index]} needs ${field}`);
-            }
-          }
-        }
-      }
-      const depictedOutline = [
-        ...(Array.isArray(outline?.sections) ? outline.sections.flatMap(section => [section?.setting, section?.action]) : []),
-        ...(Array.isArray(outline?.motifs) ? outline.motifs : [])
-      ].join(" ").toLocaleLowerCase("en-CA").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-      for (const item of [...(config.forbiddenVisuals || []), ...(config.forbiddenMotifs || [])]) {
-        const phrase = String(item ?? "").toLocaleLowerCase("en-CA").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-        if (phrase && depictedOutline.includes(phrase)) errors.push("outline depicts a forbidden image or motif: " + item);
-      }
-      const sectionVisuals = Array.isArray(outline?.sections) ? outline.sections : [];
-      const distinctSettings = new Set(sectionVisuals.map(section => String(section?.setting ?? "")
-        .toLocaleLowerCase("en-CA").replace(/[^\p{L}\p{N}]+/gu, " ").trim()));
-      if (sectionVisuals.length >= 4 && distinctSettings.size < Math.min(4, Math.ceil(sectionVisuals.length * 0.6))) {
-        errors.push("visual treatment reuses settings across sections; use at least four distinct image settings");
-      }
-      const abstractImageSections = sectionVisuals.filter(section =>
-        /\b(?:abstract|geometric|shape|shapes|form|forms|glow\w*|light|gradient|color|colour|barrier|wall|gate|stone|dust|puls\w*|flowing\s+lines)\b/iu
-          .test(String(section?.setting ?? "") + " " + String(section?.action ?? ""))
-      );
-      if (sectionVisuals.length >= 4 && abstractImageSections.length > Math.ceil(sectionVisuals.length / 2)) {
-        errors.push("too many sections repeat abstract shapes, glowing light, or dissolving forms; vary foreground subjects across human scenes, places, objects, and natural images");
-      }
-      for (const person of Array.isArray(outline?.cast) ? outline.cast : []) {
-        if (/\b(?:seeker|subject|protagonist|symbolic figure|generic figure)\b/iu.test(String(person?.role ?? ""))) {
-          errors.push("outline uses an anonymous symbolic lead instead of a named character or specific roles");
-        }
-      }
-      return errors;
+    const coreMeaning = String(config.interpretation ?? "").trim();
+    record.outline = {
+      lesson: coreMeaning || "Compassion changes how fear and judgment are understood.",
+      visualProposition: "Make one lyric-specific illustrated image for every timed cut, letting the song choose the people, places, and objects.",
+      visualArc: "Follow the lyric order. Let verses introduce and deepen the ideas, give returning choruses new images, turn perspective in the bridge, and make the final chorus the clearest synthesis before the outro settles.",
+      cast: [],
+      motifs: [],
+      sections: sections.map(section => {
+        const sectionName = String(section.displayName ?? section.name ?? "section");
+        const isChorus = /chorus/iu.test(sectionName);
+        return {
+          sectionId: String(section.id ?? ""),
+          setting: "Choose independently from the current timed lyric cut.",
+          lyricIdea: (Array.isArray(section.lines) ? section.lines : []).join(" ").slice(0, 320),
+          action: "Let each timed lyric cut determine its own foreground subject and visible action.",
+          change: isChorus
+            ? "Return to the lyric with a new image that widens its meaning; make the last return the clearest payoff."
+            : "Add a new visual idea that develops the song without carrying unrelated people, places, or props forward."
+        };
+      }),
+      finalChorusPayoff: "The final chorus gathers the song's strongest visual ideas into its clearest image sequence."
     };
-    let outline = parseNarrativeStoryReply(response);
-    let outlineErrors = validateOutline(outline);
-    if (outlineErrors.length) {
-      response = await requestManagedPromptMind({
-        host,
-        model,
-        systemPrompt: "Correct the rejected music-video treatment. Follow the supplied lyric meaning, forbidden-image rules, and JSON schema. Return one corrected outline only.",
-        cutText: `${arcPrompt}\n\nOne correction is allowed. The previous outline failed these checks: ${outlineErrors.join("; ")}. Rewrite the complete outline without forbidden imagery or anonymous symbolic characters. Keep it concrete and lyric-led. Use at least three distinct image approaches across sections; do not repeat abstract shapes, glowing light, or material transformations.\n\nRejected outline:\n${JSON.stringify(outline)}`,
-        options: { temperature: 0.15, num_predict: 4000 },
-        format: arcSchema,
-        vramRequiredMb: config.vramRequiredMb,
-        deviceId: config.deviceId,
-        targetHostId: config.targetHostId,
-        timeoutMs: 300000
-      });
-      outline = parseNarrativeStoryReply(response);
-      outlineErrors = validateOutline(outline);
-    }
-    if (outlineErrors.length) throw new Error("dense music-video arc is incomplete: " + outlineErrors.join("; "));
-    record.outline = outline;
     await ensureDirectory(runRoot);
-    await fs.writeFile(`${refineryPath}.tmp`, `${JSON.stringify(record, null, 2)}\n`, "utf8");
-    await fs.rename(`${refineryPath}.tmp`, refineryPath);
+    await fs.writeFile(refineryPath + ".tmp", JSON.stringify(record, null, 2) + "\n", "utf8");
+    await fs.rename(refineryPath + ".tmp", refineryPath);
   }
 
   const fullScript = sections.map(section => `[${section.name}]\n${section.lines.join("\n")}`).join("\n\n");
