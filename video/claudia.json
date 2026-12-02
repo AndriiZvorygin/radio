@@ -1,0 +1,99 @@
+{
+  "character": "Claudia",
+  "promptVersion": 2,
+  "presentationMode": "illustrated-visual-lyric-poem",
+  "comfyModelRoot": "~/services/comfyui/comfyui/models",
+  "identityImage": "~/Downloads/claudia-z-image-turbo_00136_.png",
+  "motionModel": "qwen3.5:9b",
+  "motionDeviceId": "gpu0",
+  "motionVramRequiredMb": 10000,
+  "story": {
+    "model": "qwen3.8:27b",
+    "deviceId": "apple0",
+    "targetHostId": "macstudio",
+    "vramRequiredMb": 20000,
+    "maxAttempts": 5,
+    "primaryFocus": "self",
+    "interpretation": "The song's primary teaching is self-compassion toward arising fear: judgment intensifies perceived separation, while compassion reveals the Creator's love already present. The collective 'we' shares this inner practice and direct-address 'you' invites the listener; neither requires a group crisis or separate care recipient. Follow the lyric's shifts and how repeated choruses and the bridge deepen the teaching. Show self-compassion first, then widen to relationships or community only where the lyrics do. Do not force hidden hardship, rescue, or a moral deed. Preserve the song's Christian relationship with the Creator without turning it into generic anxiety management or a doctrinal debate. Choose the people, situations, and visual form for song comprehension; The configured character is optional.",
+    "forbiddenVisuals": [
+      "literal stone wall",
+      "stone wall",
+      "stone prop",
+      "crumbling wall",
+      "wall turning to dust",
+      "stones turning to dust",
+      "floating glowing angel",
+      "glowing body",
+      "arbitrary magical light effect",
+      "magical materialization",
+      "magical disappearance",
+      "locked door",
+      "locked front door",
+      "rusted iron gate",
+      "metal gate as a symbol",
+      "lantern as a symbol"
+    ],
+    "forbiddenMotifs": [
+      "stone",
+      "wall",
+      "dust",
+      "lantern",
+      "crack",
+      "armor",
+      "coat",
+      "jacket",
+      "door",
+      "doorway",
+      "gate",
+      "angel"
+    ]
+  },
+  "identityLocks": [
+    "the same recognizable adult face, facial proportions, and natural skin tone as the identity reference",
+    "a straight black bob with a burnt-orange streak through the bangs",
+    "a large orange star-shaped hair clip",
+    "a beige headset microphone"
+  ],
+  "wardrobe": "a simple black long-sleeve crewneck top with a delicate gold chain and plain dark full-length trousers, matching the identity reference",
+  "imageEdit": {
+    "backend": "fibo2-edit-turbo",
+    "profileName": "image_fibo2_edit_turbo",
+    "workflowFile": "~/services/comfyui/comfyui/user/default/workflows/image_fibo2_edit_turbo_pe.json",
+    "modelFile": "fibo2_edit_turbo_bf16.safetensors",
+    "clipFile": "qwen3vl_4b_int8_convrot.safetensors",
+    "vaeFile": "flux2-vae.safetensors",
+    "width": 1280,
+    "height": 720,
+    "steps": 4,
+    "cfg": 1,
+    "sampler": "euler",
+    "timeoutSeconds": 600
+  },
+  "video": {
+    "backend": "ltx-2.5-audio-to-video",
+    "profileName": "LTX 2.5 Image Audio to Video",
+    "workflowFile": "~/services/comfyui/comfyui/user/default/workflows/LTX 2.5 Image Audio to Video.json",
+    "audioConditioning": "scene-selective",
+    "lipSync": "optional-per-scene",
+    "width": 1280,
+    "height": 720,
+    "fps": 24,
+    "segmentTimeoutSeconds": 900,
+    "nodes": {
+      "positivePrompt": "411",
+      "negativePrompt": "419",
+      "image": "452",
+      "saveVideo": "453",
+      "audio": "460",
+      "audioVaeEncode": "465"
+    }
+  },
+  "proofCutPositions": [
+    0,
+    0.72,
+    0.86
+  ],
+  "heading": "Compassion Changes What We See",
+  "imageStyle": "Simple 2D hand-drawn cartoon storybook illustration, bold clean outlines, flat colours, soft cel shading, rounded natural environment shapes, clean uncluttered composition, warm pastel light",
+  "negativePrompt": "photorealistic, photographic, 3D render, anime, plastic skin, inconsistent identity, missing burnt-orange hair streak, missing orange star hair clip, missing beige headset microphone, duplicate person, extra limbs, malformed hands, text, logo, watermark"
+}

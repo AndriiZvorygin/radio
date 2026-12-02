@@ -1,18 +1,21 @@
-# Lyric-led visual-poem music video
+# Dense lyric-led music video
 
-The video is a sequence of images that helps the listener understand the song.
-The lyrics lead; a continuous plot is optional. Each timed lyric cut receives a
-specific visual beat. Images can move between people, places, performance,
-symbolic moments, and linked vignettes. Their progression should deepen the
-song's ideas, shift perspective at the bridge, reach its strongest synthesis in
-the final chorus, and settle in the outro. This is a visual and emotional arc,
-not a required character story.
+The video makes the song easier to understand. A connected story, linked
+vignettes, and a blend of both are all valid. A fixed protagonist is optional;
+the song's meaning chooses its people, places, and events.
 
-Song comprehension is primary. Yiniana is an optional supporting spirit guide,
-with no minimum screen time and less than two-thirds of lyric duration when she
-appears. Lip-sync is optional and may be used when it adds to a scene. The
-teaching card gives context checked against the lyrics; its suggested scenes
-and gestures do not dictate the video.
+The workflow makes a short arc first, then plans each timed lyric cut in order.
+The current cut anchors its image. The whole lyric sheet and teaching card
+resolve meaning and section progression; the previous two visual prompts guard
+against repetition. A changed actor, event, place, time, or subject makes a
+hard scene change. Repeated chorus lines return with a new event or consequence
+that develops their meaning. The bridge shifts understanding, and the final
+chorus gives the clearest synthesis.
+
+Song comprehension comes first. The configured character is optional and may
+be Yiniana, Claudia, or absent. Its identity reference and wardrobe are used
+only in scenes that feature that named character. Lip-sync is optional. A
+single LTX segment is capped at 12 seconds.
 
 ## Run the video
 
@@ -20,49 +23,42 @@ Run from the pyash root:
 
 ```sh
 cd /home/htaf/pyac/pyash-dev
+node world/house/radio/command/yiniana_video.mjs christian-delusion plan
+node world/house/radio/command/yiniana_video.mjs christian-delusion proof
 node world/house/radio/command/yiniana_video.mjs christian-delusion render
 ```
 
-`render` runs the entire pipeline: Qwen 3.8 27B plans the lyric-led visual
-poem through GPU Housekeeper; FIBO2 edits the images with Yiniana's identity
-reference only in the scenes that include her; Qwen 3.5 9B reads each edited
-image and writes its motion prompt; LTX 2.5 renders the scenes; and the command
-assembles the full song video with karaoke captions. It does not stop for a
-separate proof-frame approval step. Existing finished assets are reused when a
-run is resumed.
+`plan` writes the arc and cut-by-cut scene plan. `proof` creates representative
+still images and image-grounded motion prompts. `render` completes missing
+stills, motion prompts, LTX clips, and the full song video with aligned karaoke
+captions. Existing completed assets are reused when a run resumes. All model
+and GPU work goes through GPU Housekeeper.
 
-The prompt asks for one beat per timed lyric cut, in order. Adjacent cuts share
-one image and LTX segment only when one continuous visual moment carries them
-and the combined duration fits within 12 seconds. Every other cut starts a new
-scene. The plan discourages repeated actions, compositions, and tableaux while
-allowing a returning visual to gain meaning across choruses.
-
-Plan-only and proof modes remain available for inspection:
+The default profile is `world/house/radio/video/yiniana.json`. To select the
+alternate Claudia profile:
 
 ```sh
-node world/house/radio/command/yiniana_video.mjs christian-delusion plan
-node world/house/radio/command/yiniana_video.mjs christian-delusion proof
+PYA_RADIO_VIDEO_PROFILE=world/house/radio/video/claudia.json \
+  node world/house/radio/command/yiniana_video.mjs christian-delusion plan
 ```
 
-The proof mode creates representative stills and image-grounded motion prompts.
-It is optional; the full render creates any missing stills itself.
+Set both `character` and `identityImage` to `null` in a profile to use no
+featured identity. The planner can still select a story cast from the song.
 
 ## Inputs and outputs
 
 The planner reads the sectioned lyric sheet, aligned SRT, and (when present)
 the song's teaching card from the runtime radio catalogue. The full lyrics are
-the primary evidence. The card supplies its core teaching and progression as
-secondary context; its suggested imagery is not passed through as a shot list.
+the primary evidence. The card supplies teaching context as a secondary input;
+its suggested imagery is not passed through as a shot list.
 
-The visual plan, scene manifest, prompts, stills, clips, and final video live
-beside one another in:
+The arc, per-cut prompts, scene manifest, stills, clips, and final video live
+under:
 
 ```text
 artifacts/radio-video/<song-id>/<run-key>/
 ```
 
-The plan is `visual-poem-plan.json`; `visual-poem-refinery.json` records its
-single optional repair attempt. The finished video is `music-video.mp4`.
-The profile supplies the Yiniana reference, identity locks, selected white
-pearlescent gown, FIBO2 workflow, and LTX 2.5 workflow. Image and video jobs go
-through GPU Housekeeper, one heavy job at a time.
+`visual-poem-plan.json` stores the accepted plan. `visual-poem-refinery.json`
+records the arc and each completed cut prompt so an interrupted plan can resume.
+The finished video is `music-video.mp4`.

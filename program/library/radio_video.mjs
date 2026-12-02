@@ -102,66 +102,31 @@ export function buildVideoIntroSegments(durationSeconds) {
   return segments;
 }
 
-export function buildCharacterEditPrompt({ lyric = "", sceneDescription = "", identityLocks = [], wardrobe = "", imageStyle = "", supportingCharacterDesigns = [], hasIdentityReference = false, imageReferenceMode = "identity-second", yinianaVisible = true } = {}) {
-  return buildPhotorealCharacterEditPrompt({ lyric, sceneDescription, identityLocks, wardrobe, imageStyle, supportingCharacterDesigns, hasIdentityReference, imageReferenceMode, yinianaVisible });
-  const identityImageLabel = imageReferenceMode === "character-first" ? "Image 1" : "Image 2";
-  const lockText = (Array.isArray(identityLocks) ? identityLocks : [])
-    .map(value => String(value ?? "").trim())
-    .filter(Boolean)
-    .join("; ")
-    .replace(/\bfrom the source image\b/giu, hasIdentityReference ? `from ${identityImageLabel}` : "from the input image")
-    .replace(/\bsource image\b/giu, hasIdentityReference ? identityImageLabel : "input image");
-  const lyricText = String(lyric ?? "").replace(/\s+/g, " ").trim();
-  const sceneText = String(sceneDescription ?? "").replace(/\s+/g, " ").trim();
-  if (!lyricText && !sceneText) throw new Error("character edit prompt requires a lyric or scene description");
-  if (imageReferenceMode === "character-first" && !sceneText) {
-    throw new Error("character-first image edit requires a visual lyric description");
-  }
-  const wardrobeText = String(wardrobe ?? "").replace(/\s+/g, " ").trim();
-  const supportingCastText = (Array.isArray(supportingCharacterDesigns) ? supportingCharacterDesigns : [])
-    .map(person => `${String(person?.role ?? "").trim()}: ${String(person?.design ?? "").trim()}`)
-    .filter(value => value !== ":")
-    .join("; ");
-  return [
-    hasIdentityReference && imageReferenceMode === "character-first"
-      ? "Create a new 16:9 frame for a hand-drawn visual lyric poem. Image 1 is Yiniana's sole character identity source and controls her face, hairstyle, green streak, blue eye-shaped clip, headset, and skin tone. Image 2 is a neutral blank canvas with no character or scene to copy; use it only as the background canvas and follow the written setting and action. Show only the people needed for this lyric image, one figure per role. Depict Yiniana exactly once; do not add clones, duplicates, or twins. Any supporting people must look clearly different from Yiniana."
-      : hasIdentityReference
-        ? "Create a 16:9 landscape frame for a hand-drawn visual lyric poem. Image 1 controls the character placement and pose; Image 2 is the identity-design reference. Stylize the woman as a simple illustrated character rather than a detailed portrait. Keep her recognizable silhouette, hairstyle, green streak, blue eye-shaped clip, headset, and skin tone consistent. Depict her once."
-      : "Edit the input image into a 16:9 landscape visual lyric frame.",
-    lyricText && imageReferenceMode !== "character-first" ? `The current lyric moment is: ${lyricText}.` : "",
-    sceneText ? `Show this lyric image, action, and setting: ${sceneText}` : "",
-    hasIdentityReference && imageReferenceMode === "character-first"
-      ? `Keep the same simplified illustrated face design and identity cues from ${identityImageLabel}: ${lockText || "same face silhouette, long black hair, green streak, blue eye-shaped clip, and headset"}. These identity markers and her white pearlescent gown belong only to Yiniana: never give another character her black hair, green streak, blue eye-shaped clip, headset, or gown. ${supportingCastText ? `Keep these established supporting character designs consistent and distinct: ${supportingCastText}.` : "Give every supporting character a clearly different face, hair color, accessories, and outfit, following the scene description."} Use Image 2 only as a blank background canvas; invent the setting and objects from the lyric direction. Use clean facial shapes and consistent colors; do not redesign or duplicate her. `
-      : hasIdentityReference
-        ? `Keep the same simplified illustrated face design and stable identity cues from both references: ${lockText || "same face silhouette, long black hair, green streak, blue eye-shaped clip, and headset"}. Use a small number of clean facial shapes and consistent colors; do not invent jewelry, markings, or a different character. `
-      : "Use the input image as the single character-design reference. Keep the same illustrated silhouette, palette, and signature details: " + (lockText || "all visible identity cues from the input image") + ".",
-    wardrobeText ? `Dress her in this established outfit: ${wardrobeText}. This wardrobe lock overrides any conflicting clothing detail in the scene description; do not infer her outfit from her black headset.` : "Keep her established outfit consistent with the input image.",
-    "Follow each named action and prop owner. Keep recurring people distinct, and keep objects with their assigned person.",
-    "Use a readable medium or wide frame with a clear lyric image and uncluttered staging. Keep the green hair streak, eye-shaped clip, headset, and costume silhouette recognizable; simplify facial details instead of rendering photorealistic skin. Keep hands and props away from the face. Leave room for the setting and other people to show the image's meaning.",
-    "Show no visible text or writing anywhere: no letters, words, lyrics, captions, signs, labels, logos, or watermarks.",
-    String(imageStyle ?? "").trim()
-  ].filter(Boolean).join(" ");
+export function buildCharacterEditPrompt({ character = "Yiniana", lyric = "", sceneDescription = "", identityLocks = [], wardrobe = "", imageStyle = "", supportingCharacterDesigns = [], hasIdentityReference = false, imageReferenceMode = "identity-second", featuredCharacterVisible, yinianaVisible } = {}) {
+  return buildPhotorealCharacterEditPrompt({ character, lyric, sceneDescription, identityLocks, wardrobe, imageStyle, supportingCharacterDesigns, hasIdentityReference, imageReferenceMode, featuredCharacterVisible, yinianaVisible });
 }
 
-export function buildPhotorealCharacterEditPrompt({ lyric = "", sceneDescription = "", identityLocks = [], wardrobe = "", imageStyle = "", supportingCharacterDesigns = [], hasIdentityReference = false, imageReferenceMode = "identity-second", yinianaVisible = true } = {}) {
+export function buildPhotorealCharacterEditPrompt({ character = "Yiniana", lyric = "", sceneDescription = "", identityLocks = [], wardrobe = "", imageStyle = "", supportingCharacterDesigns = [], hasIdentityReference = false, imageReferenceMode = "identity-second", featuredCharacterVisible, yinianaVisible } = {}) {
   const lyricText = String(lyric ?? "").replace(/\s+/gu, " ").trim();
   const sceneText = String(sceneDescription ?? "").replace(/\s+/gu, " ").trim();
   if (!lyricText && !sceneText) throw new Error("character edit prompt requires a lyric or scene description");
   if (imageReferenceMode === "character-first" && !sceneText) throw new Error("character-first image edit requires a visual lyric description");
-  const characterName = "Yiniana";
+  const characterName = String(character ?? "").trim() || "featured character";
+  const isFeaturedCharacterVisible = featuredCharacterVisible ?? yinianaVisible ?? true;
   const identityImage = imageReferenceMode === "character-first" ? "Image 1" : "Image 2";
   const blankImage = imageReferenceMode === "character-first" ? "Image 2" : "Image 1";
-  const locks = (yinianaVisible ? identityLocks : []).map(value => String(value ?? "").trim()).filter(Boolean).join("; ");
-  const outfit = yinianaVisible ? String(wardrobe ?? "").replace(/\s+/gu, " ").trim() : "";
+  const locks = (isFeaturedCharacterVisible ? identityLocks : []).map(value => String(value ?? "").trim()).filter(Boolean).join("; ");
+  const outfit = isFeaturedCharacterVisible ? String(wardrobe ?? "").replace(/\s+/gu, " ").trim() : "";
   const cast = (Array.isArray(supportingCharacterDesigns) ? supportingCharacterDesigns : [])
     .map(person => String(person?.role ?? "").trim() + ": " + String(person?.design ?? "").trim()).filter(value => value !== ":");
   const style = String(imageStyle ?? "").trim() || "cinematic photorealism, natural skin texture, realistic locations and practical light";
-  const identityLine = yinianaVisible
+  const isYiniana = characterName.toLocaleLowerCase("en-CA") === "yiniana";
+  const identityLine = isFeaturedCharacterVisible
     ? (hasIdentityReference
-      ? identityImage + " is the identity reference for the one adult woman " + characterName + ". Preserve her exact recognizable face and these signature cues: " + (locks || "long black hair with a neon-green streak, an indigo-blue eye-shaped clip, and a black headset microphone") + ". Do not copy her identity onto anyone else."
-      : "Use the adult woman in the input as Yiniana and preserve her recognizable face, hairstyle and signature accessories.")
-    : characterName + " is absent from this scene. Do not show her, her portrait, her reflection, a duplicate, or a visual echo.";
-  const sceneReferenceLine = hasIdentityReference && yinianaVisible
+      ? identityImage + " is the identity reference for " + (isYiniana ? "the one adult woman " : "") + characterName + ". Preserve " + (isYiniana ? "her exact recognizable face" : "the exact recognizable face") + " and these signature cues: " + (locks || "the same face, hair, accessories, and visible identity details") + ". Do not copy " + (isYiniana ? "her" : "this character's") + " identity onto anyone else."
+      : "Depict " + characterName + " using these stable identity cues: " + (locks || "the cast design supplied for this scene") + ".")
+    : characterName + " is absent from this scene. Do not show this character, their portrait, reflection, duplicate, or visual echo.";
+  const sceneReferenceLine = hasIdentityReference && isFeaturedCharacterVisible
     ? blankImage + " is a neutral scene canvas; create the setting and composition from the direction."
     : "";
   return [
@@ -171,7 +136,7 @@ export function buildPhotorealCharacterEditPrompt({ lyric = "", sceneDescription
     identityLine,
     sceneReferenceLine,
     cast.length ? "Keep these named participants distinct and consistent: " + cast.join("; ") + "." : "",
-    outfit ? "Yiniana wears this selected look: " + outfit + "." : "",
+    outfit && isFeaturedCharacterVisible ? characterName + " wears this selected look: " + outfit + "." : "",
     "Follow the named participants, action, camera composition and staging. Keep each person present once, avoid accidental background duplicates, and keep props with their assigned owner.",
     "Make the visual image and its connection to the lyric easy to read. Leave room for the environment and other participants.",
     "Do not draw letters, lyrics, labels, signs, captions, logos or watermarks.",
@@ -182,14 +147,14 @@ export function buildPhotorealCharacterEditPrompt({ lyric = "", sceneDescription
 export function namedSupportingCharacterDesigns(cast = [], sceneDescription = "", character = "Yiniana") {
   const normalizedScene = String(sceneDescription ?? "").toLocaleLowerCase("en-CA");
   const sceneNames = new Set(normalizedScene.match(/[\p{L}][\p{L}'’-]*/gu) ?? []);
-  const leadName = String(character ?? "Yiniana").trim().toLocaleLowerCase("en-CA");
+  const leadName = String(character ?? "").trim().toLocaleLowerCase("en-CA");
   return (Array.isArray(cast) ? cast : []).filter(person => {
     const displayName = String(person?.role ?? "").split("(")[0].trim().replace(/^(?:the|a|an)\s+/iu, "");
     const name = displayName.match(/^([\p{Lu}][\p{L}'’-]*)/u)?.[1] ?? "";
     const normalizedName = displayName.toLocaleLowerCase("en-CA");
     const first = name.toLocaleLowerCase("en-CA");
     const mentionedByRole = normalizedName && normalizedScene.includes(normalizedName);
-    return first && first !== leadName && (mentionedByRole || sceneNames.has(first));
+    return first && (!leadName || first !== leadName) && (mentionedByRole || sceneNames.has(first));
   });
 }
 
@@ -205,11 +170,17 @@ export function buildFibo2EditSceneDescription(beat = {}) {
 }
 
 export function buildDenseScenePromptInstruction({ character = "Yiniana", identityLocks = [], wardrobe = "", imageStyle = "", interpretation = "", forbiddenVisuals = [] } = {}) {
+  const characterName = String(character ?? "").trim() || "featured character";
   const identityText = (Array.isArray(identityLocks) ? identityLocks : [])
     .map(value => String(value ?? "").trim())
     .filter(Boolean)
     .join("; ");
   const wardrobeText = String(wardrobe ?? "").replace(/\s+/g, " ").trim();
+  const yinianaCompatibilityRules = characterName.toLocaleLowerCase("en-CA") === "yiniana" ? [
+    "Show every person named by the current beat once and clearly in frame. Do not turn a lyric metaphor into a literal object or magic effect. Keep every named story object with the person the current beat assigns it to. Use the current lyric cut and its accepted story beat as the visual anchor; never preview an action before the cut that names it.",
+    "The cast design defines stable appearance, not a permanent emotion or pose. Do not make the protagonist act by default. Story props from an earlier scene do not travel with a character unless the current beat assigns them. Follow the exact setting, composition, and staging named in the current story beat.",
+    "When Yiniana appears, she alone has the black hair with green streak, blue eye-shaped clip, headset, and white gown. Her black headset does not mean that her gown or clothing is black. Let a visual idea return when it helps explain a repeated chorus, and let the final chorus pay off the established story."
+  ] : [];
   const styleText = String(imageStyle ?? "").replace(/\s+/g, " ").trim();
   const interpretationText = String(interpretation ?? "").replace(/\s+/g, " ").trim();
   const forbiddenText = (Array.isArray(forbiddenVisuals) ? forbiddenVisuals : [])
@@ -222,24 +193,27 @@ export function buildDenseScenePromptInstruction({ character = "Yiniana", identi
     "The current lyric cut and its accepted visual beat are the anchor. Use previous_cut, next_cut, and full_script only to resolve lyric context or references. Use previous_prompt_1 and previous_prompt_2 as novelty guards, never as scene content to copy. Give this image a distinct visual idea, action, and composition while preserving useful visual continuity.",
     "Show the image assigned to this exact cut. Let the whole-song visual arc and section progression inform its tone, but do not preview a later image or force a cause-and-effect plot.",
     "Recurring character designs stay recognizable while expression, pose, setting, and activity can change to fit each lyric.",
-    "Do not make Yiniana the lead by default. Include only the people the current visual beat needs; if Yiniana is present as a guide or observer, do not assign her an unplanned action.",
+    `Do not make ${characterName} the lead by default. Include only the people the current visual beat needs; if ${characterName} is present as a guide or observer, do not assign them an unplanned action.`,
     "The current visual beat and lyric section define this cut's action, objects, and visual symbols. Ordinary setting details are welcome. Preserve a recurring image only where the beat calls for it; do not carry unrelated props from another visual moment.",
-    "Keep each named object with the person the current beat assigns it to. Do not transfer an object to Yiniana or another person just to put it in the foreground.",
+    `Keep each named object with the person the current beat assigns it to. Do not transfer an object to ${characterName} or another person just to put it in the foreground.`,
     "Follow the planned setting, composition, and staging for this cut. Vary the visual grammar across cuts; allow a place or visual idea to return when the lyrics gain meaning from its return. The progression can be associative and poetic rather than a sequence of plot events.",
     "Show each named recurring person once. Background people may appear where the setting needs them. Use lyric symbolism selectively when it makes the idea clearer; avoid defaulting to literal props or arbitrary magic effects. Follow the song and accepted visual beat if they differ from broad interpretation notes.",
-    "Describe each visible recurring character with their own distinct design and state where they stand and what they do. When Yiniana appears, she alone has the black hair with green streak, blue eye-shaped clip, headset, and white gown; do not copy these identity cues onto another person.",
-    "Apply Yiniana's wardrobe exactly as stated in the wardrobe lock. Her black headset does not mean that her gown or clothing is black; never change the outfit color or design.",
+    `Describe each visible recurring character with their own distinct design and state where they stand and what they do. When ${characterName} appears, preserve only the identity cues supplied for that character; do not copy them onto anyone else.`,
+    wardrobeText ? `Apply ${characterName}'s wardrobe exactly as stated in the wardrobe lock: ${wardrobeText}.` : "Keep each visible character's clothing consistent with their own reference or cast description.",
     interpretationText ? `Song meaning context: ${interpretationText}` : "Let each lyric's human meaning guide the image; symbolic images are welcome when they deepen comprehension.",
     forbiddenText ? `Never depict these forbidden lyric images literally: ${forbiddenText}.` : "Never visualize abstract lyric images as physical objects or supernatural events.",
     `Keep these character details stable: ${identityText || "the exact identity in the reference image"}.`,
     wardrobeText ? `Keep this wardrobe consistent: ${wardrobeText}.` : "Keep the wardrobe consistent with the reference image.",
     styleText ? `Visual style: ${styleText}.` : "Use a simple 2D storybook cartoon with bold outlines, flat colors, and soft cel shading.",
+    ...yinianaCompatibilityRules,
     "Keep identity cues stable and give every lyric a purposeful image. Let recurring images transform or gain meaning across repeated choruses; make the final chorus the strongest visual synthesis of the song.",
     "Do not force singing, lip-sync, camera address, or a performance pose; use the beat's optional performance choice. Avoid unrelated tableaux, delicate finger choreography, close-up fingers, visible text, titles, logos, and watermarks. Output only the four-sentence prompt."
   ].join(" ");
 }
 
-export function buildDenseMotionPromptInstruction({ character = "Yiniana", identityLocks = [], wardrobe = "", yinianaVisible = true, performance = false } = {}) {
+export function buildDenseMotionPromptInstruction({ character = "Yiniana", identityLocks = [], wardrobe = "", featuredCharacterVisible, yinianaVisible, performance = false } = {}) {
+  const characterName = String(character ?? "").trim() || "featured character";
+  const isFeaturedCharacterVisible = featuredCharacterVisible ?? yinianaVisible ?? true;
   const identityText = (Array.isArray(identityLocks) ? identityLocks : [])
     .map(value => String(value ?? "").trim())
     .filter(Boolean)
@@ -249,11 +223,11 @@ export function buildDenseMotionPromptInstruction({ character = "Yiniana", ident
     "You are the animation director for one image-grounded shot in a lyric-led music video. Inspect the attached edited still before planning motion; follow the accepted visual beat.",
     "Use the attached still as the authoritative source for the current shot. Use the visual beat to choose what changes and the still to choose how that motion can happen. Carry character identity forward, but do not import invisible props or set details from another cut.",
     "The current visual beat's action is the main action for this shot. Animate it in a way that fits the visible people and objects; do not invent a new plot event or transfer a prop. When the beat is quiet or observational, use a meaningful environmental motion and a motivated camera move rather than adding an unrelated action.",
-    "If the beat centers a supporting person and Yiniana is only observing, keep her as an observer while that person moves.",
+    `If the beat centers another person and ${characterName} is only observing, keep the featured character as an observer while that person moves.`,
     "Animate this exact lyric image. Section turns, next cuts, and later choruses are context only; do not preview another image before its lyric.",
     "Use earlier_motion_prompts only as novelty guards: this shot must have a different body action and camera move from the previous two. Do not copy their action, object use, or camera motion.",
-    "Do not make Yiniana the lead by default. Animate only the people and actions assigned by the current visual beat.",
-    ...(yinianaVisible ? [] : [`${String(character || "Yiniana").trim()} is absent from this scene. Keep her out of the shot and do not add her reflection or visual echo.`]),
+    `Do not make ${characterName} the lead by default. Animate only the people and actions assigned by the current visual beat.`,
+    ...(isFeaturedCharacterVisible ? [] : [`${characterName} is absent from this scene. Keep this character out of the shot and do not add a reflection or visual echo.`]),
     "Write one specific continuous action sequence in 35 to 70 words. Show a readable visual change from opening through middle to ending. Add one motivated camera move that supports the lyric image. If the beat marks performance=true, describe body movement and camera motion only; a separate fixed instruction supplies the singing cue.",
     "Do not give a menu of possible movements, generic advice, a static pose, a scene change, or new props, people, wardrobe, or locations. Keep the lead's illustrated identity and clothing stable; use these locks: " + (identityText || "the exact character design in the attached still") + ".",
     wardrobeText ? `Preserve this wardrobe: ${wardrobeText}.` : "Preserve the wardrobe visible in the attached still.",
@@ -288,11 +262,11 @@ export function validateMotionPromptForBeat(value, {
   const action = String(storyBeat?.action ?? "");
   if (!action.trim()) throw new Error("image-grounded motion prompt validation requires the accepted visual action");
   const escapeRegExp = text => String(text).replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-  const leadName = String(character || "Yiniana").trim();
-  const leadInAction = new RegExp(`\\b${escapeRegExp(leadName)}\\b`, "iu").test(action);
+  const leadName = String(character ?? "").trim();
+  const leadInAction = leadName ? new RegExp(`\\b${escapeRegExp(leadName)}\\b`, "iu").test(action) : false;
   const supportingNames = (Array.isArray(cast) ? cast : [])
     .map(person => String(person?.role ?? "").split("(")[0].trim().replace(/^(?:the|a|an)\s+/iu, "").match(/^([\p{Lu}][\p{L}'’-]*)/u)?.[1] ?? "")
-    .filter(name => name && name.toLocaleLowerCase("en-CA") !== leadName.toLocaleLowerCase("en-CA"))
+    .filter(name => name && (!leadName || name.toLocaleLowerCase("en-CA") !== leadName.toLocaleLowerCase("en-CA")))
     .filter(name => new RegExp(`\\b${escapeRegExp(name)}\\b`, "iu").test(action));
   const genericActorNames = new Set(["adult", "figure", "lead", "man", "person", "protagonist", "seeker", "subject", "woman"]);
   const missingActors = supportingNames.filter(name => !genericActorNames.has(name.toLocaleLowerCase("en-CA"))
@@ -300,7 +274,7 @@ export function validateMotionPromptForBeat(value, {
   if (missingActors.length) {
     throw new Error(`motion prompt omits the active story actor${missingActors.length === 1 ? "" : "s"}: ${missingActors.join(", ")}`);
   }
-  if (!leadInAction) {
+  if (leadName && !leadInAction) {
     const leadAction = new RegExp(`\\b${escapeRegExp(leadName)}\\b[^.!?]{0,100}\\b(?:walk(?:s|ed|ing)?|steps?|moves?|approaches|pauses?|reaches?|takes?|lifts?|carries|offers?|joins?|passes?|leans?|picks? up|puts? down)\\b`, "iu");
     if (leadAction.test(prompt)) throw new Error(`${leadName} moves even though the current visual beat does not assign her an action`);
   }
@@ -314,12 +288,15 @@ export function validateMotionPromptForBeat(value, {
   return prompt;
 }
 
-export function buildLtxScenePrompt({ cut = {}, sceneDescription = "", motionDescription = "", identityLocks = [], wardrobe = "", includeSingingCue = false, yinianaVisible = true } = {}) {
-  const identityText = (yinianaVisible ? Array.isArray(identityLocks) ? identityLocks : [] : [])
+export function buildLtxScenePrompt({ character = "Yiniana", cut = {}, sceneDescription = "", motionDescription = "", identityLocks = [], wardrobe = "", imageStyle = "", includeSingingCue = false, featuredCharacterVisible, yinianaVisible } = {}) {
+  const isFeaturedCharacterVisible = featuredCharacterVisible ?? yinianaVisible ?? true;
+  const identityText = (isFeaturedCharacterVisible ? Array.isArray(identityLocks) ? identityLocks : [] : [])
     .map(value => String(value ?? "").trim())
     .filter(Boolean)
     .join("; ");
-  const wardrobeText = yinianaVisible ? String(wardrobe ?? "").replace(/\s+/g, " ").trim() : "";
+  const wardrobeText = isFeaturedCharacterVisible ? String(wardrobe ?? "").replace(/\s+/g, " ").trim() : "";
+  const characterName = String(character ?? "").trim() || "featured character";
+  const illustrated = /(?:cartoon|illustrat|storybook|cel[ -]?shad|hand[ -]?drawn|\b2d\b)/iu.test(String(imageStyle ?? ""));
   const lyric = String(cut?.text ?? cut?.obText ?? "").replace(/\s+/g, " ").trim();
   const sceneText = String(sceneDescription ?? "")
     .split(/(?<=[.!?])\s+/u)
@@ -335,19 +312,21 @@ export function buildLtxScenePrompt({ cut = {}, sceneDescription = "", motionDes
     .join(" ")
     .replace(/\s+/g, " ")
     .trim();
-  const identityCue = yinianaVisible
-    ? identityText ? `Preserve her face, facial proportions, age, skin tone, hairstyle and accessories: ${identityText}.` : "Preserve her face, appearance, and identity from the supplied first frame."
+  const identityCue = isFeaturedCharacterVisible
+    ? identityText ? `Preserve ${characterName}'s face, facial proportions, age, skin tone, hairstyle and accessories: ${identityText}.` : `Preserve ${characterName}'s face, appearance, and identity from the supplied first frame.`
     : "";
   return [
-    "Create one cinematic photorealistic music-video shot matching the supplied first frame's exact cast, wardrobe, lighting, and location. Keep each person present only once; never clone Yiniana or transfer her identity cues to another person.",
+    illustrated
+      ? "Continue the supplied first frame as one hand-drawn 2D storybook music-video shot. Preserve its cast, clothing, linework, flat colours, and setting throughout the motion; keep each person present only once and do not transfer identity cues."
+      : "Create one cinematic photorealistic music-video shot matching the supplied first frame's exact cast, wardrobe, lighting, and location. Keep each person present only once; never clone the featured character or transfer their identity cues to another person.",
     lyric ? `Show the meaning of this lyric moment through the accepted visual action: ${lyric}.` : "Continue the music-video moment shown in the supplied first frame.",
     motionText
       ? `Animate this image-specific action sequence: ${motionText}`
       : (sceneText ? `Continue the planned scene: ${sceneText}` : "Continue the visual moment shown in the supplied first frame."),
     ...(includeSingingCue ? ["The woman opens her mouth and sings in sync with the supplied song audio."] : []),
-    ...(yinianaVisible ? [] : ["Yiniana is absent from this shot; do not introduce her or a visual echo."]),
+    ...(isFeaturedCharacterVisible ? [] : [`${characterName} is absent from this shot; do not introduce this character or a visual echo.`]),
     identityCue,
-    wardrobeText ? `Keep her established wardrobe stable: ${wardrobeText}.` : "Keep her established wardrobe stable.",
+    wardrobeText ? `Keep ${characterName}'s established wardrobe stable: ${wardrobeText}.` : "Keep the visible cast's established wardrobe stable.",
     "Keep this as one continuous shot with coherent natural body motion. Do not add dialogue, titles, or lyrics as visible text."
   ].join(" ");
 }
@@ -534,24 +513,28 @@ export function buildFlux2KleinImageEditPromptGraph(workflowPrompt, {
 }
 
 export function buildFibo2EditPrompt({
+  character = "Yiniana",
   sceneDescription = "",
   identityLocks = [],
   wardrobe = "",
   imageStyle = "",
   supportingCharacterDesigns = [],
-  yinianaVisible = true,
+  featuredCharacterVisible,
+  yinianaVisible,
   hasIdentityReference = true
 } = {}) {
-  return buildPhotorealFibo2EditPrompt({ sceneDescription, identityLocks, wardrobe, imageStyle, supportingCharacterDesigns, yinianaVisible, hasIdentityReference });
+  return buildPhotorealFibo2EditPrompt({ character, sceneDescription, identityLocks, wardrobe, imageStyle, supportingCharacterDesigns, featuredCharacterVisible, yinianaVisible, hasIdentityReference });
 }
 
 export function buildPhotorealFibo2EditPrompt({
+  character = "Yiniana",
   sceneDescription = "",
   identityLocks = [],
   wardrobe = "",
   imageStyle = "",
   supportingCharacterDesigns = [],
-  yinianaVisible = true,
+  featuredCharacterVisible,
+  yinianaVisible,
   hasIdentityReference = true
 } = {}) {
   const scene = String(sceneDescription ?? "").replace(/\s+/gu, " ").trim();
@@ -561,47 +544,58 @@ export function buildPhotorealFibo2EditPrompt({
     .filter(Boolean)
     .join("; ");
   const costume = String(wardrobe ?? "").replace(/\s+/gu, " ").trim();
+  const characterName = String(character ?? "").trim() || "featured character";
+  const isFeaturedCharacterVisible = featuredCharacterVisible ?? yinianaVisible ?? true;
+  const isYiniana = characterName.toLocaleLowerCase("en-CA") === "yiniana";
   const style = String(imageStyle ?? "").replace(/\s+/gu, " ").trim();
+  const illustrated = /(?:cartoon|illustrat|storybook|cel[ -]?shad|hand[ -]?drawn|\b2d\b)/iu.test(style);
+  const visualMode = illustrated ? "hand-drawn 2D illustrated storybook" : "cinematic photorealistic";
   const cast = (Array.isArray(supportingCharacterDesigns) ? supportingCharacterDesigns : [])
     .map(person => `${String(person?.role ?? "").trim()}: ${String(person?.design ?? "").trim()}`)
     .filter(value => value !== ":");
   const objects = [];
-  if (yinianaVisible) objects.push({
+  if (isFeaturedCharacterVisible) objects.push({
     description: [
-      "Yiniana, the same adult woman shown in <image_2>",
-      identity || "long black hair with a neon-green streak, indigo-blue eye-shaped hair clip, black headset microphone",
-      costume ? `wearing ${costume}` : "wearing her established white pearlescent outfit"
+      hasIdentityReference ? `${characterName}, the same person shown in <image_2>` : characterName,
+      identity || "the same face, hair, accessories, and visible identity details",
+      costume ? `wearing ${costume}` : "wearing the established outfit"
     ].join("; "),
-    location: "Place her according to the action and staging in the scene description.",
-    relative_size: "A clearly readable figure in a wide cinematic frame."
+    location: `Place ${characterName} according to the action and staging in the scene description.`,
+    relative_size: "A clearly readable figure in a wide 16:9 frame."
   });
   for (const design of cast) {
     objects.push({
-      description: `${design}; this named person is not Yiniana and must keep only their own described appearance. Never copy Yiniana's face, long black hair, neon-green streak, indigo-blue eye clip, black headset, or white gown onto this person.`,
+      description: `${design}; this named person is not ${characterName} and must keep only their own described appearance. ${isYiniana ? "Never copy Yiniana's face, long black hair, neon-green streak, indigo-blue eye clip, black headset, or white gown onto this person." : "Do not copy the featured character's face, hair, accessories, or wardrobe onto this person."}`,
       location: "Place this supporting character only where the described action requires.",
-      relative_size: "One distinct supporting figure, clearly different from Yiniana and shown only once."
+      relative_size: `One distinct supporting figure, clearly different from ${characterName} and shown only once.`
     });
   }
-  const identityReference = yinianaVisible && hasIdentityReference
-    ? " <image_2> is identity guidance exclusively for the single named character Yiniana; it is not a person in this scene and must not be rendered as an extra portrait or figure."
+  const identityReference = isFeaturedCharacterVisible && hasIdentityReference
+    ? (isYiniana
+      ? " <image_2> is identity guidance exclusively for the single named character Yiniana; it is not a person in this scene and must not be rendered as an extra portrait or figure."
+      : ` <image_2> is identity guidance exclusively for ${characterName}; it is not a person in this scene and must not be rendered as an extra portrait or figure.`)
     : "";
-  const identityGuard = yinianaVisible
-    ? " Preserve Yiniana's exact recognizable face and signature identity cues. Do not transfer them to another person."
-    : " Yiniana is absent from this scene; do not show her, her portrait, her reflection, or a visual echo.";
+  const identityGuard = isFeaturedCharacterVisible
+    ? ` Preserve ${characterName}'s exact recognizable face and signature identity cues. Do not transfer them to another person.`
+    : ` ${characterName} is absent from this scene; do not show this character, their portrait, reflection, or visual echo.`;
   const expectedPeople = objects.length;
   return JSON.stringify({
-    edit_instruction: `Create one cinematic photorealistic 16:9 music-video still from this lyric image: ${scene} Use <image_1> as the blank scene canvas.${identityReference}${identityGuard} Show each of the ${expectedPeople} listed roles exactly once. Add background people only when the setting or lyric image calls for them; do not add foreground roles, duplicates, clones, or visual echoes. Draw each supporting person only from that person's own object description. Show the named action clearly through staging and body language. Include no letters, signs, captions, logos, or watermarks.`,
+    edit_instruction: `Create one ${visualMode} 16:9 music-video still in the requested style${style ? ` (${style})` : ""} from this lyric image: ${scene} Use <image_1> as the blank scene canvas.${identityReference}${identityGuard} Show each of the ${expectedPeople} listed roles exactly once${isYiniana ? `, for exactly ${expectedPeople} distinct people total` : ""}. Make this one continuous moment, not a collage or sequence. Do not add background people, duplicates, clones, or visual echoes unless the setting or lyric calls for them. Draw each supporting person only from that person's own object description. Show the named action clearly through staging and body language. Include no letters, signs, captions, logos, or watermarks.`,
     short_description: [style, scene].filter(Boolean).join(" "),
     objects,
     background_setting: scene,
     lighting: {
-      conditions: "Photographic practical light appropriate to the described setting.",
-      direction: "Motivated natural or practical lighting with believable falloff.",
-      shadows: "Physically plausible shadows that preserve faces, hands, and the scene action."
+      conditions: illustrated ? "Soft storybook light appropriate to the described setting." : "Photographic practical light appropriate to the described setting.",
+      direction: illustrated ? "Warm illustrated light with gentle cel-shaded transitions." : "Motivated natural or practical lighting with believable falloff.",
+      shadows: illustrated ? "Simple readable illustrated shadows that preserve faces and the scene action." : "Physically plausible shadows that preserve faces, hands, and the scene action."
     },
     aesthetics: {
-      composition: "A single continuous 16:9 photorealistic scene following the specified shot size, camera angle, staging, and action; no collage, split frame, or duplicated figure.",
-      color_scheme: "Cinematic natural color with distinct, believable materials and skin tones; reserve Yiniana's neon-green accent for her hair streak and her white pearlescent costume only for her.",
+      composition: `A single continuous 16:9 ${visualMode} scene following the specified shot size, camera angle, staging, and action; no collage, split frame, or duplicated figure.`,
+      color_scheme: illustrated
+        ? (isYiniana ? "Warm flat storybook colours with clear outlines; reserve Yiniana's neon-green accent for her hair streak and her white pearlescent costume only for her." : `Warm flat storybook colours with clear outlines; reserve ${characterName}'s identity colours and established wardrobe for that character only.`)
+        : (isYiniana
+          ? "Cinematic natural color with distinct, believable materials and skin tones; reserve Yiniana's neon-green accent for her hair streak and her white pearlescent costume only for her."
+          : `Cinematic natural color with distinct, believable materials and skin tones; reserve ${characterName}'s identity colors and established wardrobe for that character only.`),
       mood_atmosphere: "Emotion communicated through human choices, posture, spacing, light, and the visible consequence of the action."
     }
   });

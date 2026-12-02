@@ -1,38 +1,42 @@
-# SLOPCANNON profile
+# Radio music-video profiles
 
-`yiniana.json` configures the music-video pipeline. Yiniana's 16:9 identity
-reference is `~/Music/claudia/images/Yiniana_1360x752.png`. Scene direction is
-edited from a neutral canvas, with the identity portrait supplied as a separate
-reference only when the plan places Yiniana in that scene. This is meant to
-anchor her recognizable face, natural skin tone, long black hair, neon-green
-streak, indigo-blue eye-shaped clip, black headset microphone, and clothing.
-Cutaway scenes omit the portrait reference completely.
+The default profile is `yiniana.json`. A profile selects the featured character,
+identity reference, identity locks, wardrobe, visual style, image editor, and
+video workflow. The planner may omit that character from any scene, or from the
+whole video. Set `character` and `identityImage` to `null` to make the video
+cast entirely song-led with no configured identity.
 
-The wardrobe follows prompt metadata from recent Flux2 Klein images in
-`~/Downloads`: a structured pearlescent iridescent white gown with a high
-architectural collar, long fitted sheer nano-mesh sleeves, and a sheer
-structured nano-mesh cape. Keep these clothing cues stable when Yiniana appears.
+Both profiles use the original dense refinery's hand-drawn 2D storybook look.
+Each cut's short image prompt leads with a concrete action, uses simple natural
+settings, and switches imagery when the lyric changes.
 
-The current image editor is the four-step FIBO2 Edit Turbo ComfyUI workflow.
-The video backend is the installed LTX 2.5 Image Audio to Video workflow. Story
-planning uses Qwen3.8 27B Q4 through GPU Housekeeper on the RTX 3090 with a
-20 GB VRAM reservation. It first translates the lyrics into a plain-language
-meaning map, compares single-throughline, linked-vignette, and ensemble story
-concepts, then builds a compact causal foundation from the model's recommended
-form. It writes the treatment one lyric section at a time, independently reviews the complete arc for lyric
-comprehension and meaningful novelty, then plans one timed beat per request in
-lyric order. The story planner receives the teaching card's training sentence
-and progression without its suggested scene imagery. Qwen3.5 9B remains the
-image-aware motion writer. The model
-chooses the story form, cast, settings, and actions that best explain the
-lyrics. Yiniana is optional and may occupy less than two-thirds of lyric
-duration, with no minimum presence. Each accepted lyric plan groups
-adjacent cuts into scene intervals no longer than 12 seconds. Qwen 3.5 9B reads
-each edited still and writes image-grounded motion for that scene. Lip-sync
-remains optional by scene; the main goal is to make the song's meaning visible.
-All text, image, and video model work runs through GPU Housekeeper.
+`claudia.json` is an alternate profile using the Claudia portrait in
+`~/Downloads/claudia-z-image-turbo_00136_.png`. Choose it for a proof or render
+with `PYA_RADIO_VIDEO_PROFILE`:
 
-Run proof first, inspect the frames, then run the full video from the pyash
+```sh
+PYA_RADIO_VIDEO_PROFILE=world/house/radio/video/claudia.json \
+  node command/run_pya_program.mjs world/house/radio/examples/yiniana-radio-video-proof.pya
+```
+
+## Story and image workflow
+
+The planner reads the full lyric sheet, its teaching card, and the timed lyric
+cuts. It writes a beat for each cut. The current line anchors its own image;
+neighboring lines and the full song help resolve references and shape the arc.
+The plan can use a connected story, linked scenes, or a mix. It should show
+specific events and relationships, let repeated choruses develop visually, and
+make the bridge and final chorus add meaning. It does not invent a single
+anonymous lead for every line.
+
+Each still is edited from a neutral scene canvas. The configured identity image
+is supplied only for scenes that feature that character. FIBO2 Edit Turbo makes
+the stills; Qwen3.5 9B reads each edited still to write its motion direction;
+LTX 2.5 renders the audio-conditioned clip. Lip-sync remains optional. Each
+clip is capped at 12 seconds, and the final video uses the song's aligned SRT
+captions.
+
+Run a proof, review its images and motion prompts, then render from the pyash
 root:
 
 ```sh
@@ -40,7 +44,5 @@ node command/run_pya_program.mjs world/house/radio/examples/yiniana-radio-video-
 node command/run_pya_program.mjs world/house/radio/examples/yiniana-radio-video.pya
 ```
 
-The proof and full-render artifacts are stored under the ignored
-`artifacts/radio-video/<song-id>/<run-key>/` directory. The final edit of the
-aligned karaoke captions uses the original radio SRT and does not retime or
-regenerate the lyrics.
+Artifacts are stored under the ignored
+`artifacts/radio-video/<song-id>/<run-key>/` directory.

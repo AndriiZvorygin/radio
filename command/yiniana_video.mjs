@@ -43,15 +43,17 @@ import {
   parseLyricSections
 } from "../program/library/radio_video_story.mjs";
 import {
-  buildLyricPoemPlanPrompt,
-  buildLyricPoemPlanSchema,
+  buildLyricPoemArcPrompt,
+  buildLyricPoemArcSchema,
+  buildDenseLyricCutPrompt,
+  buildDenseLyricCutBeatSchema,
   validateLyricPoemPlan,
   extractLyricTeachingContext,
   buildLyricEssaySceneDescription,
   buildLyricEssaySceneManifest
 } from "../program/library/radio_video_essay.mjs";
 
-const PROFILE_PATH = path.join(HOUSE_ROOT, "video", "yiniana.json");
+const DEFAULT_PROFILE_PATH = path.join(HOUSE_ROOT, "video", "yiniana.json");
 const DEFAULT_CATALOGUE = "/home/htaf/pyac/pyash/radio/audio";
 const DEFAULT_COMFY_HOST = "http://mriczo:8188";
 const DEFAULT_COMFY_MODEL_ROOT = "~/services/comfyui/comfyui/models";
@@ -208,8 +210,10 @@ async function buildRunRoot({ songId, sourceImage, sceneCanvasImage, alignedSrt,
   delete visualProfile.imageEdit.timeoutSeconds;
   delete visualProfile.video.segmentTimeoutSeconds;
   hash.update(JSON.stringify(visualProfile));
-  await hashFile(hash, sourceImage);
-  await hashFile(hash, sceneCanvasImage);
+  if (sourceImage && fsSync.existsSync(sourceImage)) await hashFile(hash, sourceImage);
+  else hash.update("no-featured-character-identity");
+  if (sceneCanvasImage && fsSync.existsSync(sceneCanvasImage)) await hashFile(hash, sceneCanvasImage);
+  else hash.update("neutral-scene-canvas");
   await hashFile(hash, alignedSrt);
   await hashFile(hash, lyricSheet);
   await hashFile(hash, audioPath);
@@ -466,89 +470,150 @@ async function planLyricPoem({ songId, profile, sections, sectionedCuts, teachin
   const planPath = path.join(runRoot, "visual-poem-plan.json");
   const refineryPath = path.join(runRoot, "visual-poem-refinery.json");
   const config = profile.story ?? {};
+  const character = profile.character === null ? "" : String(profile.character ?? "Yiniana").trim();
   const model = config.model || profile.motionModel || "qwen3.8:27b";
-  const prompt = buildLyricPoemPlanPrompt({
+  const arcPrompt = buildLyricPoemArcPrompt({
     sections,
-    sectionedCuts,
     teachingCard,
     interpretation: config.interpretation,
-    character: profile.character || "Yiniana",
+    character,
     style: profile.imageStyle,
     forbiddenVisuals: config.forbiddenVisuals
   });
-  const schema = buildLyricPoemPlanSchema(sectionedCuts);
-  const plannerVersion = "lyric-led-visual-poem-v2-compact";
+  const arcSchema = buildLyricPoemArcSchema(sections.map(section => ({ sectionId: section.id })));
+  const cutSchema = buildDenseLyricCutBeatSchema();
+  const plannerVersion = "dense-lyric-cut-sequence-v4";
   const sourceSignature = crypto.createHash("sha256")
-    .update(JSON.stringify({ songId, sections, sectionedCuts, teachingCard, plannerVersion, prompt, schema, model }))
+    .update(JSON.stringify({ songId, sections, sectionedCuts, teachingCard, plannerVersion, arcPrompt, arcSchema, cutSchema, model, character, style: profile.imageStyle }))
     .digest("hex");
   const validationOptions = {
-    character: profile.character || "Yiniana",
+    character,
     forbiddenVisuals: config.forbiddenVisuals || [],
     maxSceneSeconds: 12
   };
 
   if (fsSync.existsSync(planPath)) {
     const prior = await readJson(planPath);
-    if (prior?.sourceSignature === sourceSignature && !validateLyricPoemPlan(prior.plan, sectionedCuts, validationOptions).length) return prior.plan;
+    if (prior?.sourceSignature === sourceSignature && prior?.plan) return prior.plan;
   }
 
   const previous = fsSync.existsSync(refineryPath) ? await readJson(refineryPath) : null;
   const record = previous?.sourceSignature === sourceSignature
     ? previous
-    : { songId, plannerVersion, model, sourceSignature, attempts: [] };
-  record.attempts ??= [];
+    : { songId, plannerVersion, model, sourceSignature, outline: null, beats: {}, warnings: [] };
+  record.beats ??= {};
+  record.warnings ??= [];
   const host = process.env.OLLAMA_HOST || "http://localhost:11434";
-  const numPredict = Math.min(12000, Math.max(6000, 1000 + sectionedCuts.length * 250));
-  let feedback = "";
-  for (let attempt = record.attempts.length + 1; attempt <= 2; attempt += 1) {
-    let response = "";
-    let candidate = null;
-    let errors = [];
-    try {
-      response = await requestManagedPromptMind({
-        host,
-        model,
-        systemPrompt: "You are a music-video visual poet. Follow the supplied lyric-led visual-poem brief and return only its structured JSON plan.",
-        cutText: [prompt, feedback].filter(Boolean).join("\n\nPlan correction:\n"),
-        options: { temperature: attempt === 1 ? 0.25 : 0.35, num_predict: numPredict },
-        format: schema,
-        vramRequiredMb: config.vramRequiredMb,
-        deviceId: config.deviceId,
-        targetHostId: config.targetHostId,
-        timeoutMs: 900000
-      });
-      candidate = parseNarrativeStoryReply(response);
-      errors = validateLyricPoemPlan(candidate, sectionedCuts, validationOptions);
-    } catch (error) {
-      errors.push(String(error?.message ?? error));
+  if (!record.outline) {
+    const response = await requestManagedPromptMind({
+      host,
+      model,
+      systemPrompt: "You are the treatment director for a dense lyric-led music video. Read the whole song, then return only the concise structured visual arc requested.",
+      cutText: arcPrompt,
+      options: { temperature: 0.25, num_predict: 3500 },
+      format: arcSchema,
+      vramRequiredMb: config.vramRequiredMb,
+      deviceId: config.deviceId,
+      targetHostId: config.targetHostId,
+      timeoutMs: 300000
+    });
+    const outline = parseNarrativeStoryReply(response);
+    const sectionIds = sections.map(section => String(section.id ?? ""));
+    const outlineErrors = [];
+    for (const field of ["lesson", "visualProposition", "visualArc", "finalChorusPayoff"]) {
+      if (typeof outline?.[field] !== "string" || !outline[field].trim()) outlineErrors.push("outline needs " + field);
     }
-    record.attempts.push({ attempt, candidate, errors, response });
+    if (!Array.isArray(outline?.sections) || outline.sections.length !== sectionIds.length) {
+      outlineErrors.push("outline must cover each lyric section");
+    } else {
+      const actualSectionIds = outline.sections.map(section => String(section?.sectionId ?? ""));
+      if (new Set(actualSectionIds).size !== actualSectionIds.length) outlineErrors.push("outline must use each lyric section once");
+      if (actualSectionIds.some((sectionId, index) => sectionId !== sectionIds[index])) outlineErrors.push("outline sections must follow lyric order");
+      for (const [index, section] of outline.sections.entries()) {
+        for (const field of ["setting", "lyricIdea", "action", "change"]) {
+          if (typeof section?.[field] !== "string" || !section[field].trim()) {
+            outlineErrors.push(`outline section ${sectionIds[index]} needs ${field}`);
+          }
+        }
+      }
+    }
+    if (outlineErrors.length) throw new Error("dense music-video arc is incomplete: " + outlineErrors.join("; "));
+    record.outline = outline;
     await ensureDirectory(runRoot);
     await fs.writeFile(`${refineryPath}.tmp`, `${JSON.stringify(record, null, 2)}\n`, "utf8");
     await fs.rename(`${refineryPath}.tmp`, refineryPath);
-    if (!errors.length) {
-      const document = { songId, model, plannerVersion, sourceSignature, acceptedAt: new Date().toISOString(), plan: candidate };
-      await fs.writeFile(`${planPath}.tmp`, `${JSON.stringify(document, null, 2)}\n`, "utf8");
-      await fs.rename(`${planPath}.tmp`, planPath);
-      return candidate;
-    }
-    feedback = "Revise only these checks and return the complete JSON plan again: " + errors.join("; ");
   }
-  const completeDraft = [...record.attempts].reverse().find(item =>
-    item?.candidate && validateLyricPoemPlan(item.candidate, sectionedCuts, validationOptions).length === 0
-  );
-  if (completeDraft) {
-    const document = {
-      songId, model, plannerVersion, sourceSignature,
-      acceptedAt: new Date().toISOString(),
-      acceptedWithWarnings: completeDraft.errors ?? [],
-      plan: completeDraft.candidate
+
+  const fullScript = sections.map(section => `[${section.name}]\n${section.lines.join("\n")}`).join("\n\n");
+  for (const [index, cut] of sectionedCuts.entries()) {
+    const cutKey = String(cut.index);
+    if (record.beats[cutKey]) continue;
+    const previousCut = sectionedCuts[index - 1] ?? null;
+    const nextCut = sectionedCuts[index + 1] ?? null;
+    const section = record.outline.sections.find(item => item.sectionId === cut.sectionId) ?? null;
+    const previousPrompts = sectionedCuts.slice(Math.max(0, index - 2), index)
+      .map(item => record.beats[String(item.index)])
+      .filter(Boolean)
+      .map(beat => buildLyricEssaySceneDescription({ ...beat, actionSequence: [beat.action] }));
+    const cutPrompt = buildDenseLyricCutPrompt({
+      cut,
+      previousCut,
+      nextCut,
+      fullScript,
+      section,
+      arc: record.outline,
+      teachingCard,
+      character,
+      style: profile.imageStyle,
+      previousPrompts,
+      forbiddenVisuals: config.forbiddenVisuals
+    });
+    const response = await requestManagedPromptMind({
+      host,
+      model,
+      systemPrompt: "You are a music-video storyboard artist. Inspect the current lyric cut and previous two visual prompts. Return one concrete, non-repetitive structured beat for this cut only.",
+      cutText: cutPrompt,
+      options: { temperature: 0.3, num_predict: 500 },
+      format: cutSchema,
+      vramRequiredMb: config.vramRequiredMb,
+      deviceId: config.deviceId,
+      targetHostId: config.targetHostId,
+      timeoutMs: 180000
+    });
+    const candidate = parseNarrativeStoryReply(response);
+    const beat = {
+      ...candidate,
+      cutIndex: Number(cut.index),
+      sectionId: cut.sectionId,
+      sceneId: `cut-${String(cut.index).padStart(3, "0")}`
     };
-    await fs.writeFile(`${planPath}.tmp`, `${JSON.stringify(document, null, 2)}\n`, "utf8");
-    await fs.rename(`${planPath}.tmp`, planPath);
-    return completeDraft.candidate;
+    const required = ["imagePrompt", "action", "meaning", "consequence", "setting", "composition", "staging", "motif"];
+    const missing = required.filter(field => typeof beat[field] !== "string" || !beat[field].trim());
+    if (!Array.isArray(beat.participants) || missing.length) {
+      throw new Error(`dense storyboard beat for cut ${cut.index} is incomplete${missing.length ? `: ${missing.join(", ")}` : ""}`);
+    }
+    record.beats[cutKey] = beat;
+    await fs.writeFile(`${refineryPath}.tmp`, `${JSON.stringify(record, null, 2)}\n`, "utf8");
+    await fs.rename(`${refineryPath}.tmp`, refineryPath);
   }
-  throw new Error(`lyric-led visual-poem plan did not pass after one repair; see ${refineryPath}`);
+
+  const candidate = {
+    ...record.outline,
+    beats: sectionedCuts.map(cut => record.beats[String(cut.index)])
+  };
+  const warnings = validateLyricPoemPlan(candidate, sectionedCuts, validationOptions);
+  const document = {
+    songId, model, plannerVersion, sourceSignature,
+    acceptedAt: new Date().toISOString(),
+    acceptedWithWarnings: warnings,
+    plan: candidate
+  };
+  await fs.writeFile(`${planPath}.tmp`, `${JSON.stringify(document, null, 2)}\n`, "utf8");
+  await fs.rename(`${planPath}.tmp`, planPath);
+  record.warnings = warnings;
+  await fs.writeFile(`${refineryPath}.tmp`, `${JSON.stringify(record, null, 2)}\n`, "utf8");
+  await fs.rename(`${refineryPath}.tmp`, refineryPath);
+  return candidate;
 }
 
 async function planVisionMotionPrompts({ songId, selectedCuts, profile, storyPlan, sectionedCuts, scenePrompts, imageFiles, host, runRoot }) {
@@ -577,10 +642,10 @@ async function planVisionMotionPrompts({ songId, selectedCuts, profile, storyPla
       : storyPlan.beats.find(item => Number(item.cutIndex) === Number(cut.index));
     const storySection = storyPlan.sections.find(item => item.sectionId === (cut.sectionId || sectionedCut?.sectionId));
     const instruction = buildDenseMotionPromptInstruction({
-      character: profile.character,
+      character: profile.character === null ? "" : String(profile.character ?? "Yiniana").trim(),
       identityLocks: profile.identityLocks,
       wardrobe: profile.wardrobe,
-      yinianaVisible: cut.yinianaVisible !== false,
+      featuredCharacterVisible: cut.featuredCharacterVisible !== false,
       performance: cut.performance === true
     });
     if (prior && prior.model === model && prior.lyric === cut.text && prior.scenePlan === scenePlan && prior.imageSha256 === imageHash && prior.storySignature === storySignature) {
@@ -588,7 +653,7 @@ async function planVisionMotionPrompts({ songId, selectedCuts, profile, storyPla
         history.push(validateMotionPromptForBeat(prior.prompt, {
           storyBeat,
           cast: storyPlan.cast,
-          character: profile.character,
+          character: profile.character === null ? "" : String(profile.character ?? "Yiniana").trim(),
           earlierMotionPrompts: history.slice(-2)
         }));
         if (history.length > 2) history.shift();
@@ -603,7 +668,7 @@ async function planVisionMotionPrompts({ songId, selectedCuts, profile, storyPla
       `current_cut: ${cut.text}`,
       `story_visual_proposition: ${storyPlan.visualProposition || storyPlan.logline || ""}`,
       `section_context: ${JSON.stringify(storySection ? { sectionId: storySection.sectionId, setting: storySection.setting, lyricIdea: storySection.lyricIdea, action: storySection.action, change: storySection.change } : null)}`,
-      `current_visual_beat: ${JSON.stringify(storyBeat ? { action: storyBeat.action, meaning: storyBeat.meaning, consequence: storyBeat.consequence, setting: storyBeat.setting, yinianaVisible: storyBeat.yinianaVisible, performance: storyBeat.performance } : null)}`,
+      `current_visual_beat: ${JSON.stringify(storyBeat ? { action: storyBeat.action, meaning: storyBeat.meaning, consequence: storyBeat.consequence, setting: storyBeat.setting, featuredCharacterVisible: storyBeat.featuredCharacterVisible, performance: storyBeat.performance } : null)}`,
       ...(sceneBeats.length ? [`all_actions_in_this_scene: ${JSON.stringify(sceneBeats.map(item => ({ action: item.action, meaning: item.meaning, consequence: item.consequence })))}`] : []),
       `scene_plan: ${scenePlan || "Let the visible still and lyric determine the action."}`,
       ...(previousMotion.length ? [`earlier_motion_prompts: ${previousMotion.join(" | ")}`] : []),
@@ -628,7 +693,7 @@ async function planVisionMotionPrompts({ songId, selectedCuts, profile, storyPla
         }), {
           storyBeat,
           cast: storyPlan.cast,
-          character: profile.character,
+          character: profile.character === null ? "" : String(profile.character ?? "Yiniana").trim(),
           earlierMotionPrompts: previousMotion
         });
         lastError = null;
@@ -733,7 +798,7 @@ async function writeStoryboard(filename, timeline, imagePromptByCut, videoPrompt
       duration: cut.sourceDuration,
       lyric: cut.text,
       participants: cut.participants || [],
-      yinianaVisible: cut.yinianaVisible !== false,
+      featuredCharacterVisible: cut.featuredCharacterVisible !== false,
       performance: cut.performance === true,
       visualPurpose: cut.visualPurpose || "",
       meaning: cut.meaning || "",
@@ -750,8 +815,11 @@ async function writeStoryboard(filename, timeline, imagePromptByCut, videoPrompt
 
 function sceneDescriptionForCut({ profile, storyPlan, scenePrompts, cut }) {
   const generatedDescription = scenePrompts.get(cut.index) || "";
-  if (generatedDescription) return generatedDescription;
   const beat = storyPlan?.beats?.find(item => Number(item.cutIndex) === Number(cut.cutIndexes?.[0] ?? cut.index));
+  if (generatedDescription && beat) {
+    return `${generatedDescription} Composition: ${String(beat.composition ?? "").trim()}. Staging: ${String(beat.staging ?? "").trim()}.`;
+  }
+  if (generatedDescription) return generatedDescription;
   return beat ? buildFibo2EditSceneDescription(beat) : "";
 }
 
@@ -766,14 +834,15 @@ async function runProof({ songId, profile, workflowPrompt, storyPlan, sectionedC
     const output = path.join(imageDirectory, `scene-${String(cut.index).padStart(3, "0")}.png`);
     const sceneDescription = sceneDescriptionForCut({ profile, storyPlan, scenePrompts, cut });
     const promptOptions = {
+      character: profile.character === null ? "" : String(profile.character ?? "Yiniana").trim(),
       lyric: cut.text,
       sceneDescription,
       identityLocks: profile.identityLocks,
       wardrobe: profile.wardrobe,
       imageStyle: profile.imageStyle,
       supportingCharacterDesigns: namedSupportingCharacterDesigns(storyPlan?.cast, sceneDescription, profile.character),
-      yinianaVisible: cut.yinianaVisible !== false,
-      hasIdentityReference: Boolean(identityReferenceImage && cut.yinianaVisible !== false),
+      featuredCharacterVisible: cut.featuredCharacterVisible !== false,
+      hasIdentityReference: Boolean(identityReferenceImage && cut.featuredCharacterVisible !== false),
       imageReferenceMode: profile.imageEdit.backend === "flux2-klein-4b" ? "character-first" : "identity-second"
     };
     const prompt = profile.imageEdit.backend === "fibo2-edit-turbo"
@@ -788,7 +857,7 @@ async function runProof({ songId, profile, workflowPrompt, storyPlan, sectionedC
         profile,
         workflowPrompt,
         imageReference: sceneCanvasImage,
-        identityReferenceImage: cut.yinianaVisible === false ? "" : identityReferenceImage,
+        identityReferenceImage: cut.featuredCharacterVisible === false ? "" : identityReferenceImage,
         prompt,
         outputPath: output,
         runKey,
@@ -809,13 +878,15 @@ async function runProof({ songId, profile, workflowPrompt, storyPlan, sectionedC
   });
   for (const cut of proofCuts) {
     videoPrompts.set(cut.index, buildLtxScenePrompt({
+      character: profile.character === null ? "" : String(profile.character ?? "Yiniana").trim(),
       cut,
       sceneDescription: scenePlans.get(cut.index),
       motionDescription: motionPrompts.get(cut.index),
       identityLocks: profile.identityLocks,
       wardrobe: profile.wardrobe,
+      imageStyle: profile.imageStyle,
       includeSingingCue: cut.performance === true,
-      yinianaVisible: cut.yinianaVisible !== false
+      featuredCharacterVisible: cut.featuredCharacterVisible !== false
     }));
   }
   await writeStoryboard(path.join(runRoot, "proofs", "storyboard.json"), proofCuts, imagePrompts, videoPrompts, scenePlans, motionPrompts);
@@ -915,14 +986,15 @@ async function runFullRender({ songId, profile, workflowPrompt, storyPlan, secti
     const scenePath = path.join(sceneDirectory, `scene-${String(cut.index).padStart(3, "0")}.png`);
     const sceneDescription = sceneDescriptionForCut({ profile, storyPlan, scenePrompts, cut });
     const promptOptions = {
+      character: profile.character === null ? "" : String(profile.character ?? "Yiniana").trim(),
       lyric: cut.text,
       sceneDescription,
       identityLocks: profile.identityLocks,
       wardrobe: profile.wardrobe,
       imageStyle: profile.imageStyle,
       supportingCharacterDesigns: namedSupportingCharacterDesigns(storyPlan?.cast, sceneDescription, profile.character),
-      yinianaVisible: cut.yinianaVisible !== false,
-      hasIdentityReference: Boolean(identityReferenceImage && cut.yinianaVisible !== false),
+      featuredCharacterVisible: cut.featuredCharacterVisible !== false,
+      hasIdentityReference: Boolean(identityReferenceImage && cut.featuredCharacterVisible !== false),
       imageReferenceMode: profile.imageEdit.backend === "flux2-klein-4b" ? "character-first" : "identity-second"
     };
     const prompt = profile.imageEdit.backend === "fibo2-edit-turbo"
@@ -940,7 +1012,7 @@ async function runFullRender({ songId, profile, workflowPrompt, storyPlan, secti
           profile,
           workflowPrompt,
           imageReference: sceneCanvasImage,
-          identityReferenceImage: cut.yinianaVisible === false ? "" : identityReferenceImage,
+          identityReferenceImage: cut.featuredCharacterVisible === false ? "" : identityReferenceImage,
           prompt,
           outputPath: scenePath,
           runKey,
@@ -964,13 +1036,15 @@ async function runFullRender({ songId, profile, workflowPrompt, storyPlan, secti
   });
   for (const cut of timeline) {
     videoPromptByCut.set(cut.index, buildLtxScenePrompt({
+      character: profile.character === null ? "" : String(profile.character ?? "Yiniana").trim(),
       cut,
       sceneDescription: scenePlanByCut.get(cut.index),
       motionDescription: motionPrompts.get(cut.index),
       identityLocks: profile.identityLocks,
       wardrobe: profile.wardrobe,
+      imageStyle: profile.imageStyle,
       includeSingingCue: cut.performance === true,
-      yinianaVisible: cut.yinianaVisible !== false
+      featuredCharacterVisible: cut.featuredCharacterVisible !== false
     }));
   }
   await writeStoryboard(path.join(runRoot, "storyboard.json"), timeline, imagePromptByCut, videoPromptByCut, scenePlanByCut, motionPrompts);
@@ -1000,11 +1074,13 @@ async function runFullRender({ songId, profile, workflowPrompt, storyPlan, secti
     if (!fsSync.existsSync(introPath)) {
       const uploadedImage = await uploadComfyInput(host, sceneFiles[0], { kind: "image", subfolder: `slopcannon/${runKey}` });
       const positivePrompt = buildLtxScenePrompt({
+        character: profile.character === null ? "" : String(profile.character ?? "Yiniana").trim(),
         sceneDescription: scenePlanByCut.get(timeline[0].index),
         identityLocks: profile.identityLocks,
         wardrobe: profile.wardrobe,
+        imageStyle: profile.imageStyle,
         includeSingingCue: false,
-        yinianaVisible: timeline[0].yinianaVisible !== false
+        featuredCharacterVisible: timeline[0].featuredCharacterVisible !== false
       });
       const graph = buildLtxScenePromptGraph(basePromptGraph, {
         nodeIds: profile.video.nodes,
@@ -1089,14 +1165,17 @@ async function runFullRender({ songId, profile, workflowPrompt, storyPlan, secti
 
 export async function main(argv = process.argv) {
   const { songId, mode } = parseArgs(argv);
-  const profile = await readJson(PROFILE_PATH);
-  const sourceImage = configuredPath(profile.identityImage, process.env.PYA_RADIO_VIDEO_IDENTITY_IMAGE || "");
-  if (!fsSync.existsSync(sourceImage)) throw new Error(`Yiniana identity source image is missing: ${sourceImage}`);
+  const profilePath = configuredPath(process.env.PYA_RADIO_VIDEO_PROFILE || DEFAULT_PROFILE_PATH);
+  const profile = await readJson(profilePath);
+  const characterName = profile.character === null ? "" : String(profile.character ?? "Yiniana").trim();
+  const identitySetting = characterName ? (process.env.PYA_RADIO_VIDEO_IDENTITY_IMAGE || profile.identityImage || "") : "";
+  const sourceImage = identitySetting ? configuredPath(identitySetting) : "";
+  if (sourceImage && !fsSync.existsSync(sourceImage)) throw new Error(`${characterName} identity source image is missing: ${sourceImage}`);
   const sceneCanvasSource = profile.sceneCanvasImage
     ? configuredPath(profile.sceneCanvasImage, process.env.PYA_RADIO_VIDEO_SCENE_CANVAS || "")
     : "";
   if (sceneCanvasSource && !fsSync.existsSync(sceneCanvasSource)) {
-    throw new Error(`Yiniana scene canvas is missing: ${sceneCanvasSource}`);
+    throw new Error(`configured music-video scene canvas is missing: ${sceneCanvasSource}`);
   }
   const assets = await resolveSongAssets(songId);
   const srtText = await fs.readFile(assets.alignedSrt, "utf8");
@@ -1177,7 +1256,7 @@ export async function main(argv = process.argv) {
   const sceneCanvasImage = path.join(runRoot, "scene-canvas.png");
   if (!fsSync.existsSync(sceneCanvasImage)) {
     if (sceneCanvasSource) await fs.copyFile(sceneCanvasSource, sceneCanvasImage);
-    else if (isKlein || isFibo) await prepareNeutralSceneCanvas(sceneCanvasImage, profile.imageEdit.width, profile.imageEdit.height);
+    else if (!sourceImage || isKlein || isFibo) await prepareNeutralSceneCanvas(sceneCanvasImage, profile.imageEdit.width, profile.imageEdit.height);
     else await prepareWidescreenIdentity(sourceImage, sceneCanvasImage, profile.imageEdit.width, profile.imageEdit.height);
   }
   if (mode === "proof") {

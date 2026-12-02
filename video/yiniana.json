@@ -1,7 +1,7 @@
 {
   "character": "Yiniana",
-  "promptVersion": 152,
-  "presentationMode": "photoreal-visual-lyric-poem",
+  "promptVersion": 153,
+  "presentationMode": "illustrated-visual-lyric-poem",
   "comfyModelRoot": "~/services/comfyui/comfyui/models",
   "identityImage": "~/Music/claudia/images/Yiniana_1360x752.png",
   "motionModel": "qwen3.5:9b",
@@ -94,6 +94,6 @@
     0.86
   ],
   "heading": "Compassion Changes What We See",
-  "imageStyle": "cinematic photorealism with natural practical light and rich environmental color",
-  "negativePrompt": "illustration, cartoon, anime, plastic skin, over-smoothed face, inconsistent identity, missing neon-green hair streak, missing indigo-blue eye-shaped hair clip, missing black headset microphone, duplicate person, extra limbs, malformed hands, text, logo, watermark"
+  "imageStyle": "Simple 2D hand-drawn cartoon storybook illustration, bold clean outlines, flat colours, soft cel shading, rounded natural environment shapes, clean uncluttered composition, warm pastel light",
+  "negativePrompt": "photorealistic, photographic, 3D render, anime, plastic skin, inconsistent identity, missing neon-green hair streak, missing indigo-blue eye-shaped hair clip, missing black headset microphone, duplicate person, extra limbs, malformed hands, text, logo, watermark"
 }
