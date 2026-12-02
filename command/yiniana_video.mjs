@@ -47,6 +47,7 @@ import {
   buildLyricPoemArcSchema,
   buildDenseLyricCutPrompt,
   buildDenseLyricCutBeatSchema,
+  validateDenseLyricCutBeat,
   validateLyricPoemPlan,
   extractLyricTeachingContext,
   buildLyricEssaySceneDescription,
@@ -478,17 +479,19 @@ async function planLyricPoem({ songId, profile, sections, sectionedCuts, teachin
     interpretation: config.interpretation,
     character,
     style: profile.imageStyle,
-    forbiddenVisuals: config.forbiddenVisuals
+    forbiddenVisuals: config.forbiddenVisuals,
+    forbiddenMotifs: config.forbiddenMotifs
   });
   const arcSchema = buildLyricPoemArcSchema(sections.map(section => ({ sectionId: section.id })));
   const cutSchema = buildDenseLyricCutBeatSchema();
-  const plannerVersion = "dense-lyric-cut-sequence-v4";
+  const plannerVersion = "dense-lyric-cut-sequence-v6";
   const sourceSignature = crypto.createHash("sha256")
     .update(JSON.stringify({ songId, sections, sectionedCuts, teachingCard, plannerVersion, arcPrompt, arcSchema, cutSchema, model, character, style: profile.imageStyle }))
     .digest("hex");
   const validationOptions = {
     character,
     forbiddenVisuals: config.forbiddenVisuals || [],
+    forbiddenMotifs: config.forbiddenMotifs || [],
     maxSceneSeconds: 12
   };
 
@@ -505,7 +508,7 @@ async function planLyricPoem({ songId, profile, sections, sectionedCuts, teachin
   record.warnings ??= [];
   const host = process.env.OLLAMA_HOST || "http://localhost:11434";
   if (!record.outline) {
-    const response = await requestManagedPromptMind({
+    let response = await requestManagedPromptMind({
       host,
       model,
       systemPrompt: "You are the treatment director for a dense lyric-led music video. Read the whole song, then return only the concise structured visual arc requested.",
@@ -517,25 +520,55 @@ async function planLyricPoem({ songId, profile, sections, sectionedCuts, teachin
       targetHostId: config.targetHostId,
       timeoutMs: 300000
     });
-    const outline = parseNarrativeStoryReply(response);
     const sectionIds = sections.map(section => String(section.id ?? ""));
-    const outlineErrors = [];
-    for (const field of ["lesson", "visualProposition", "visualArc", "finalChorusPayoff"]) {
-      if (typeof outline?.[field] !== "string" || !outline[field].trim()) outlineErrors.push("outline needs " + field);
-    }
-    if (!Array.isArray(outline?.sections) || outline.sections.length !== sectionIds.length) {
-      outlineErrors.push("outline must cover each lyric section");
-    } else {
-      const actualSectionIds = outline.sections.map(section => String(section?.sectionId ?? ""));
-      if (new Set(actualSectionIds).size !== actualSectionIds.length) outlineErrors.push("outline must use each lyric section once");
-      if (actualSectionIds.some((sectionId, index) => sectionId !== sectionIds[index])) outlineErrors.push("outline sections must follow lyric order");
-      for (const [index, section] of outline.sections.entries()) {
-        for (const field of ["setting", "lyricIdea", "action", "change"]) {
-          if (typeof section?.[field] !== "string" || !section[field].trim()) {
-            outlineErrors.push(`outline section ${sectionIds[index]} needs ${field}`);
+    const validateOutline = outline => {
+      const errors = [];
+      for (const field of ["lesson", "visualProposition", "visualArc", "finalChorusPayoff"]) {
+        if (typeof outline?.[field] !== "string" || !outline[field].trim()) errors.push("outline needs " + field);
+      }
+      if (!Array.isArray(outline?.sections) || outline.sections.length !== sectionIds.length) {
+        errors.push("outline must cover each lyric section");
+      } else {
+        const actualSectionIds = outline.sections.map(section => String(section?.sectionId ?? ""));
+        if (new Set(actualSectionIds).size !== actualSectionIds.length) errors.push("outline must use each lyric section once");
+        if (actualSectionIds.some((sectionId, index) => sectionId !== sectionIds[index])) errors.push("outline sections must follow lyric order");
+        for (const [index, section] of outline.sections.entries()) {
+          for (const field of ["setting", "lyricIdea", "action", "change"]) {
+            if (typeof section?.[field] !== "string" || !section[field].trim()) {
+              errors.push(`outline section ${sectionIds[index]} needs ${field}`);
+            }
           }
         }
       }
+      const normalizedOutline = String(JSON.stringify(outline ?? {})).toLocaleLowerCase("en-CA").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+      for (const item of [...(config.forbiddenVisuals || []), ...(config.forbiddenMotifs || [])]) {
+        const phrase = String(item ?? "").toLocaleLowerCase("en-CA").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+        if (phrase && normalizedOutline.includes(phrase)) errors.push("outline depicts a forbidden image or motif: " + item);
+      }
+      for (const person of Array.isArray(outline?.cast) ? outline.cast : []) {
+        if (/\b(?:seeker|subject|protagonist|symbolic figure|generic figure)\b/iu.test(String(person?.role ?? ""))) {
+          errors.push("outline uses an anonymous symbolic lead instead of a named character or specific roles");
+        }
+      }
+      return errors;
+    };
+    let outline = parseNarrativeStoryReply(response);
+    let outlineErrors = validateOutline(outline);
+    if (outlineErrors.length) {
+      response = await requestManagedPromptMind({
+        host,
+        model,
+        systemPrompt: "Correct the rejected music-video treatment. Follow the supplied lyric meaning, forbidden-image rules, and JSON schema. Return one corrected outline only.",
+        cutText: `${arcPrompt}\n\nOne correction is allowed. The previous outline failed these checks: ${outlineErrors.join("; ")}. Rewrite the complete outline without forbidden imagery or anonymous symbolic characters. Keep it concrete and lyric-led.\n\nRejected outline:\n${JSON.stringify(outline)}`,
+        options: { temperature: 0.15, num_predict: 4000 },
+        format: arcSchema,
+        vramRequiredMb: config.vramRequiredMb,
+        deviceId: config.deviceId,
+        targetHostId: config.targetHostId,
+        timeoutMs: 300000
+      });
+      outline = parseNarrativeStoryReply(response);
+      outlineErrors = validateOutline(outline);
     }
     if (outlineErrors.length) throw new Error("dense music-video arc is incomplete: " + outlineErrors.join("; "));
     record.outline = outline;
@@ -555,6 +588,20 @@ async function planLyricPoem({ songId, profile, sections, sectionedCuts, teachin
       .map(item => record.beats[String(item.index)])
       .filter(Boolean)
       .map(beat => buildLyricEssaySceneDescription({ ...beat, actionSequence: [beat.action] }));
+    const usedCharacterSeconds = sectionedCuts.reduce((sum, previousCut) => {
+      if (Number(previousCut.index) >= Number(cut.index)) return sum;
+      const previousBeat = record.beats[String(previousCut.index)];
+      return sum + (previousBeat?.featuredCharacterVisible === true
+        ? Math.max(0, Number(previousCut.sourceDuration) || 0)
+        : 0);
+    }, 0);
+    const totalCharacterSeconds = sectionedCuts.reduce((sum, item) => sum + Math.max(0, Number(item.sourceDuration) || 0), 0);
+    const currentCharacterSeconds = Math.max(0, Number(cut.sourceDuration) || 0);
+    const characterUsage = {
+      usedSeconds: usedCharacterSeconds,
+      totalSeconds: totalCharacterSeconds,
+      currentSeconds: currentCharacterSeconds
+    };
     const cutPrompt = buildDenseLyricCutPrompt({
       cut,
       previousCut,
@@ -566,31 +613,56 @@ async function planLyricPoem({ songId, profile, sections, sectionedCuts, teachin
       character,
       style: profile.imageStyle,
       previousPrompts,
-      forbiddenVisuals: config.forbiddenVisuals
+      forbiddenVisuals: config.forbiddenVisuals,
+      forbiddenMotifs: config.forbiddenMotifs,
+      characterUsage
     });
-    const response = await requestManagedPromptMind({
-      host,
-      model,
-      systemPrompt: "You are a music-video storyboard artist. Inspect the current lyric cut and previous two visual prompts. Return one concrete, non-repetitive structured beat for this cut only.",
-      cutText: cutPrompt,
-      options: { temperature: 0.3, num_predict: 500 },
-      format: cutSchema,
-      vramRequiredMb: config.vramRequiredMb,
-      deviceId: config.deviceId,
-      targetHostId: config.targetHostId,
-      timeoutMs: 180000
-    });
-    const candidate = parseNarrativeStoryReply(response);
-    const beat = {
-      ...candidate,
-      cutIndex: Number(cut.index),
-      sectionId: cut.sectionId,
-      sceneId: `cut-${String(cut.index).padStart(3, "0")}`
+    const requestCutBeat = async (cutText, correction = false) => {
+      const response = await requestManagedPromptMind({
+        host,
+        model,
+        systemPrompt: correction
+          ? "This is the one permitted correction of a rejected lyric-cut beat. Follow the validation feedback and return the complete corrected JSON beat only."
+          : "You are a music-video storyboard artist. Inspect the current lyric cut and previous two visual prompts. Return one concrete, non-repetitive structured beat for this cut only.",
+        cutText,
+        options: { temperature: correction ? 0.15 : 0.3, num_predict: correction ? 700 : 600 },
+        format: cutSchema,
+        vramRequiredMb: config.vramRequiredMb,
+        deviceId: config.deviceId,
+        targetHostId: config.targetHostId,
+        timeoutMs: 180000
+      });
+      const candidate = parseNarrativeStoryReply(response);
+      return {
+        ...candidate,
+        cutIndex: Number(cut.index),
+        sectionId: cut.sectionId,
+        sceneId: `cut-${String(cut.index).padStart(3, "0")}`
+      };
     };
-    const required = ["imagePrompt", "action", "meaning", "consequence", "setting", "composition", "staging", "motif"];
-    const missing = required.filter(field => typeof beat[field] !== "string" || !beat[field].trim());
-    if (!Array.isArray(beat.participants) || missing.length) {
-      throw new Error(`dense storyboard beat for cut ${cut.index} is incomplete${missing.length ? `: ${missing.join(", ")}` : ""}`);
+    let beat = await requestCutBeat(cutPrompt);
+    let beatErrors = validateDenseLyricCutBeat(beat, {
+      character,
+      forbiddenVisuals: config.forbiddenVisuals,
+      forbiddenMotifs: config.forbiddenMotifs,
+      characterUsage
+    });
+    if (beatErrors.length) {
+      beat = await requestCutBeat([
+        cutPrompt,
+        "One correction is allowed for this cut. The previous beat failed these checks: " + beatErrors.join("; "),
+        "Rewrite the entire beat. The song's figurative nouns are not physical props. Use a concrete everyday choice and visible consequence instead of posture, breath, facial expression, weather, flowers, glowing light, or other symbolic objects. Keep every forbidden motif out of the image, action, setting, and staging.",
+        "Rejected beat: " + JSON.stringify(beat)
+      ].join("\n\n"), true);
+      beatErrors = validateDenseLyricCutBeat(beat, {
+        character,
+        forbiddenVisuals: config.forbiddenVisuals,
+        forbiddenMotifs: config.forbiddenMotifs,
+        characterUsage
+      });
+    }
+    if (beatErrors.length) {
+      throw new Error(`dense storyboard beat for cut ${cut.index} failed its one correction: ${beatErrors.join("; ")}`);
     }
     record.beats[cutKey] = beat;
     await fs.writeFile(`${refineryPath}.tmp`, `${JSON.stringify(record, null, 2)}\n`, "utf8");

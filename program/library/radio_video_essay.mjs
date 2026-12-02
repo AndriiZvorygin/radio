@@ -1563,31 +1563,33 @@ export function buildLyricPoemPlanPrompt({ sections = [], sectionedCuts = [], te
   ].filter(Boolean).join("\n\n");
 }
 
-export function buildLyricPoemArcPrompt({ sections = [], teachingCard = "", interpretation = "", character = "", style = "cinematic", forbiddenVisuals = [] } = {}) {
+export function buildLyricPoemArcPrompt({ sections = [], teachingCard = "", interpretation = "", character = "", style = "cinematic", forbiddenVisuals = [], forbiddenMotifs = [] } = {}) {
   const sectionPacket = (Array.isArray(sections) ? sections : []).map(section => ({
     sectionId: section.id,
     sectionName: section.displayName ?? section.name,
     lyrics: section.lines
   }));
-  const forbidden = (Array.isArray(forbiddenVisuals) ? forbiddenVisuals : []).map(value => String(value ?? "").trim()).filter(Boolean);
+  const forbidden = [...(Array.isArray(forbiddenVisuals) ? forbiddenVisuals : []), ...(Array.isArray(forbiddenMotifs) ? forbiddenMotifs : [])]
+    .map(value => String(value ?? "").trim()).filter(Boolean);
   return [
-    "Read the complete song and design a visual arc that teaches its meaning through concrete images. This is a brief treatment for a later cut-by-cut storyboard, not a shot list.",
-    "Choose the form that fits these lyrics: one connected story, linked vignettes, or a blend. People, places, objects, and visual motifs are optional; use only those that make the teaching clearer. Do not force a protagonist, conflict, rescue, symbolic object, or featured singer.",
-    "Summarize the lesson, the visual proposition, and the whole-song visual arc. For each section, give its main lyric idea, a useful setting, one kind of human or environmental action, and how that section advances the meaning. Repeated choruses should deepen through a new event, relationship, or consequence. The bridge should shift perspective or understanding; the final chorus should deliver the clearest synthesis. List every person who may appear, including one-off roles, in the cast (maximum five); give each a stable, visually distinct design. Return an empty cast when people do not help explain the lyrics.",
+    "Read the complete song and design a visual arc that teaches its meaning through concrete human choices and consequences. This is a brief treatment for a later cut-by-cut storyboard, not a shot list.",
+    "Translate figurative lyrics into the ordinary human experience they describe. Do not stage the lyric metaphors as physical props or effects: no armor, stone, walls, dust, angels, gates, cracks, glowing bodies, or magical light. Do not include those forbidden motif words even as metaphors in the treatment. Show a person noticing fear arise, meeting it without self-judgment, and choosing a more compassionate response; follow what actually changes in the lyric rather than inventing a rescue or group project.",
+    "Choose the form that fits these lyrics: one connected story, linked vignettes, or a blend. People, places, objects, and visual motifs are optional; use only those that make the teaching clearer. Do not force a protagonist, conflict, rescue, symbolic object, or featured singer. Never use an anonymous symbolic lead called 'The Seeker', 'Subject', 'Protagonist', or 'Figure'.",
+    "Summarize the lesson, the visual proposition, and the whole-song visual arc. For each section, choose an observable action that changes what the person does next and explain how it advances the meaning. A different camera angle, posture, breathing pattern, facial expression, or lighting does not count as a new action or consequence. Do not make breathing, touching the chest, opening hands, smiling, or looking into a reflection the main event. Repeated choruses must return through a new situation or consequential choice; the bridge must change perspective or deepen understanding. List every person who may appear, including one-off roles, in the cast (maximum five); give each a stable, visually distinct design. Return an empty cast when people do not help explain the lyrics.",
     character ? `The configured character is ${character}, with a separate identity reference. They are optional and may be absent throughout; if included, keep them below two-thirds of lyric duration. The song's meaning selects the focal subjects.` : "No featured identity is configured. Choose the focal subjects from the song and keep the treatment independent of any recurring persona.",
     interpretation ? "Song interpretation, subordinate to the full lyrics:\n" + String(interpretation).trim() : "Follow the actual words and section order; do not invent claims beyond the lyrics.",
     teachingCard ? "Teaching principles, as secondary context:\n" + videoTeachingPrinciples(teachingCard) : "",
-    forbidden.length ? "Avoid these specifically rejected images: " + JSON.stringify(forbidden) + "." : "",
+    forbidden.length ? "These terms may occur in the lyrics but are forbidden as depicted imagery, story props, or scene motifs; translate their human meaning instead: " + JSON.stringify(forbidden) + "." : "",
     "Visual style: " + String(style || "cinematic").trim() + ".",
-    "Return only the supplied JSON shape. Keep the treatment concise and practical to film. Do not plan individual timed cuts yet.",
+    "Return only the supplied JSON shape. Keep the lesson 15–30 words, the visual proposition 20–40 words, the arc 50–90 words, and each section field 15–40 words. Keep the treatment practical to film. Do not plan individual timed cuts yet.",
     "Song sections in order:\n" + JSON.stringify(sectionPacket)
   ].filter(Boolean).join("\n\n");
 }
 
 export function buildLyricPoemArcSchema(sectionedCuts = []) {
   const sectionIds = sectionIdsFrom(sectionedCuts);
-  const text = { type: "string", minLength: 1, maxLength: 300 };
-  const beatText = { type: "string", minLength: 1, maxLength: 180 };
+  const text = { type: "string", minLength: 1, maxLength: 800 };
+  const beatText = { type: "string", minLength: 1, maxLength: 320 };
   const section = {
     type: "object", additionalProperties: false,
     required: ["sectionId", "setting", "lyricIdea", "action", "change"],
@@ -1618,24 +1620,32 @@ export function buildLyricPoemArcSchema(sectionedCuts = []) {
 
 export function buildDenseLyricCutPrompt({
   cut = {}, previousCut = null, nextCut = null, fullScript = "", section = null,
-  arc = {}, teachingCard = "", character = "", style = "cinematic", previousPrompts = [], forbiddenVisuals = []
+  arc = {}, teachingCard = "", character = "", style = "cinematic", previousPrompts = [], forbiddenVisuals = [], forbiddenMotifs = [], characterUsage = {}
 } = {}) {
   const characterName = String(character ?? "").trim();
   const prior = (Array.isArray(previousPrompts) ? previousPrompts : []).slice(-2);
-  const forbidden = (Array.isArray(forbiddenVisuals) ? forbiddenVisuals : []).map(value => String(value ?? "").trim()).filter(Boolean);
+  const forbidden = [...(Array.isArray(forbiddenVisuals) ? forbiddenVisuals : []), ...(Array.isArray(forbiddenMotifs) ? forbiddenMotifs : [])]
+    .map(value => String(value ?? "").trim()).filter(Boolean);
+  const usedCharacterSeconds = Math.max(0, Number(characterUsage.usedSeconds) || 0);
+  const totalCharacterBudgetSeconds = Math.max(0, Number(characterUsage.totalSeconds) || 0);
+  const currentCutSeconds = Math.max(0, Number(characterUsage.currentSeconds) || 0);
+  const projectedCharacterShare = totalCharacterBudgetSeconds
+    ? Math.round((usedCharacterSeconds + currentCutSeconds) / totalCharacterBudgetSeconds * 100)
+    : 0;
   return [
     "Write one dense music-video storyboard beat for the current timed lyric cut. Return structured JSON only.",
     "Current cut is the anchor. Show its specific people, object, event, and meaning. Use previous_cut, next_cut, and full_script only to resolve references or shape continuity. If the lyric changes actor, event, place, time, or subject, hard-switch to the new image and do not carry unrelated props or people forward.",
-    "Translate a metaphor into the human idea it expresses, then show that idea through a concrete, filmable action or consequence. Do not default to a portrait, a generic person called Subject, hands opening, glowing light, dissolving materials, or repeated symbolic props. Use a literal lyric object only when the line means that object in the scene.",
+    "Translate a metaphor into the human idea it expresses, then show that idea through a concrete, filmable action or consequence. Do not depict any forbidden motif as a prop or effect. Do not default to a portrait, an anonymous 'Seeker' or 'Subject', hands opening, glowing light, dissolving materials, or repeated symbolic props. Posture, breathing, facial expression, touching the chest, weather, and changing light cannot be the main action. Use a literal lyric object only when the line means that object in the scene.",
     "Treat the accepted visual arc and section meaning as guidance for progression. The current cut still decides the image. When an exact chorus line returns, choose a new event, interaction, setting, or consequence that advances the visual meaning rather than repeating the prior shot.",
-    "Keep a scene people-free unless the current lyric explicitly names or requires a person. The configured character is an optional exception only when their presence helps explain this lyric; they may be absent throughout. Do not invent a recurring protagonist. Use only people and roles listed in the supplied cast, with their stable designs; do not invent a new cast member. If the configured character appears, include their exact name in participants and set featuredCharacterVisible=true; otherwise set it false. Mark performance=true only when optional lip-sync improves this cut and the configured character appears.",
+    "Keep a scene people-free unless the current lyric explicitly names or requires a person. The configured character is an optional exception only when their presence helps explain this lyric; they may be absent throughout. Do not invent an anonymous recurring protagonist. Use only named people and roles listed in the supplied cast, with their stable designs; do not invent a new cast member. If the configured character appears, include their exact name in participants and set featuredCharacterVisible=true; otherwise set it false. Mark performance=true only when optional lip-sync improves this cut and the configured character appears.",
+    characterName ? `Character screen-time so far: ${usedCharacterSeconds.toFixed(2)} of ${totalCharacterBudgetSeconds.toFixed(2)} seconds. If this cut features ${characterName}, their projected share becomes ${projectedCharacterShare}%. Aim for no more than 46% across the song and always remain below two-thirds. When the character is not needed for comprehension, set featuredCharacterVisible=false.` : "",
     "Choose one composition from this list: " + LYRIC_ESSAY_COMPOSITIONS.join(", ") + ". Choose concrete staging that fits the action. Avoid visible words, signs, titles, logos, and watermarks.",
     "Write imagePrompt as one concise visual-only line of 30–70 words in the configured hand-drawn 2D storybook style. If participants is empty, use exactly three sentences: visible subject plus strong action; concrete environment; mood plus lighting. If participants is not empty, use exactly four sentences in this order: visible people plus strong action and object; specific opaque full-coverage clothing for every visible person; concrete environment; mood plus lighting. Sentence one must show a consequential action, never a static pose or looking-only portrait. Keep props simple and natural. No camera jargon, explanation, policy terms, lettering, logos, or watermarks in imagePrompt.",
     prior.length ? "previous_prompt_1 and previous_prompt_2 are novelty guards only. Make the foreground action, setting, composition, and main subject visibly different when the lyric allows it; do not copy their scene content:\n" + JSON.stringify(prior) : "There are no previous visual prompts. Make this cut specific to its lyric rather than a generic opening tableau.",
     section ? "Current section context:\n" + JSON.stringify(section) : "",
     "Whole-song visual arc and recurring cast designs:\n" + JSON.stringify({ visualProposition: arc.visualProposition, visualArc: arc.visualArc, finalChorusPayoff: arc.finalChorusPayoff, cast: arc.cast, motifs: arc.motifs }),
     teachingCard ? "Teaching principles, secondary to the lyrics:\n" + videoTeachingPrinciples(teachingCard) : "",
-    forbidden.length ? "Do not depict these rejected images: " + JSON.stringify(forbidden) + "." : "",
+    forbidden.length ? "These words occur in the lyrics but are forbidden as visible imagery, props, or motifs; translate their human meaning instead: " + JSON.stringify(forbidden) + "." : "",
     "Visual style: " + String(style || "Simple 2D hand-drawn cartoon storybook illustration, bold clean outlines, flat colours, soft cel shading, natural backgrounds, warm pastel light.").trim() + ".",
     characterName ? "Configured character: " + characterName + ". Their image reference and identity locks are applied only by the later editor when featuredCharacterVisible is true." : "No configured character identity is available.",
     "Output one compact beat with imagePrompt, action, meaning, consequence, setting, composition, staging, participants, featuredCharacterVisible, performance, and motif. Use a blank motif when no recurring image helps.",
@@ -1668,6 +1678,48 @@ export function buildDenseLyricCutBeatSchema() {
       motif: { type: "string", maxLength: 80 }
     }
   };
+}
+
+export function validateDenseLyricCutBeat(beat, {
+  character = "", forbiddenVisuals = [], forbiddenMotifs = [], characterUsage = {}
+} = {}) {
+  if (!beat || typeof beat !== "object" || Array.isArray(beat)) return ["story beat must be a JSON object"];
+  const errors = [];
+  for (const field of ["imagePrompt", "action", "meaning", "consequence", "setting", "composition", "staging"]) {
+    if (typeof beat[field] !== "string" || !beat[field].trim()) errors.push("story beat needs " + field);
+  }
+  if (!Array.isArray(beat.participants)) errors.push("story beat needs a participant list");
+  if (typeof beat.featuredCharacterVisible !== "boolean") errors.push("story beat must state whether the configured character is visible");
+  if (typeof beat.performance !== "boolean") errors.push("story beat must make an explicit performance choice");
+  if (typeof beat.motif !== "string") errors.push("story beat motif must be text");
+  if (actionNeedsEvent(beat.action)) errors.push("story beat action must show a consequential event, not posture or a gesture alone");
+  if (!LYRIC_ESSAY_COMPOSITIONS.includes(String(beat.composition ?? ""))) errors.push("story beat needs a camera composition");
+  const promptWords = wordCount(beat.imagePrompt);
+  const promptSentences = String(beat.imagePrompt ?? "").match(/[^.!?]+[.!?]+/gu) ?? [];
+  if (promptWords < 30 || promptWords > 70) errors.push("imagePrompt must contain 30 to 70 words");
+  const expectedPromptSentences = Array.isArray(beat.participants) && beat.participants.length ? 4 : 3;
+  if (promptSentences.length !== expectedPromptSentences) errors.push("imagePrompt must contain exactly " + expectedPromptSentences + " sentences for its visible cast");
+  const names = (Array.isArray(beat.participants) ? beat.participants : []).map(participantKey);
+  if (new Set(names).size !== names.length) errors.push("story beat repeats a participant");
+  if (names.some(name => ["subject", "seeker", "protagonist", "figure"].includes(name))) errors.push("story beat uses an anonymous symbolic participant");
+  const characterKey = normalize(character);
+  if (characterKey && Boolean(beat.featuredCharacterVisible) !== names.includes(characterKey)) errors.push("story beat must list the configured character exactly when visible");
+  if (!characterKey && beat.featuredCharacterVisible) errors.push("story beat cannot feature a character when no identity is configured");
+  if (beat.performance && !beat.featuredCharacterVisible) errors.push("performance can only be selected when the configured character is visible");
+  const totalDuration = Math.max(0, Number(characterUsage.totalSeconds) || 0);
+  const usedDuration = Math.max(0, Number(characterUsage.usedSeconds) || 0);
+  const currentDuration = Math.max(0, Number(characterUsage.currentSeconds) || 0);
+  if (characterKey && beat.featuredCharacterVisible && totalDuration > 0
+    && (usedDuration + currentDuration) * 3 >= totalDuration * 2) {
+    errors.push("configured character would reach or exceed two-thirds of song duration");
+  }
+  const beatText = normalize(JSON.stringify(beat));
+  const forbidden = [...(Array.isArray(forbiddenVisuals) ? forbiddenVisuals : []), ...(Array.isArray(forbiddenMotifs) ? forbiddenMotifs : [])];
+  for (const item of forbidden) {
+    const phrase = normalize(item);
+    if (phrase && beatText.includes(phrase)) errors.push("story beat depicts a forbidden image or motif: " + item);
+  }
+  return [...new Set(errors)];
 }
 
 export function buildLyricPoemPlanSchema(sectionedCuts = []) {
@@ -1720,7 +1772,7 @@ export function buildLyricPoemPlanSchema(sectionedCuts = []) {
 }
 
 export function validateLyricPoemPlan(plan, sectionedCuts = [], {
-  character = "", maxSceneSeconds = 12, forbiddenVisuals = []
+  character = "", maxSceneSeconds = 12, forbiddenVisuals = [], forbiddenMotifs = []
 } = {}) {
   if (!plan || typeof plan !== "object" || Array.isArray(plan)) return ["visual poem plan must be a JSON object"];
   const errors = [];
@@ -1732,6 +1784,8 @@ export function validateLyricPoemPlan(plan, sectionedCuts = [], {
   for (const person of cast) {
     const name = firstName(person);
     const key = name.toLocaleLowerCase("en-CA");
+    const normalizedRole = normalize(person?.role);
+    if (/\b(?:seeker|subject|protagonist|symbolic figure|generic figure)\b/iu.test(normalizedRole)) errors.push("visual poem cast must use a named person or a specific one-off role, not an anonymous symbolic lead");
     if (!name || castNames.has(key)) errors.push("visual poem cast names must be distinct and stable");
     if (key) castNames.add(key);
     if (key === String(character).toLocaleLowerCase("en-CA") && !/\badult\b/iu.test(String(person.design ?? ""))) errors.push(character + " must be described as an adult when included");
@@ -1769,7 +1823,7 @@ export function validateLyricPoemPlan(plan, sectionedCuts = [], {
     if (!LYRIC_ESSAY_COMPOSITIONS.includes(String(beat.composition ?? ""))) errors.push("visual beat " + cut.index + " needs a camera composition");
     const names = (Array.isArray(beat.participants) ? beat.participants : []).map(participantKey);
     if (new Set(names).size !== names.length) errors.push("visual beat " + cut.index + " repeats a participant");
-    if (names.includes("subject")) errors.push("visual beat " + cut.index + " uses the generic participant 'Subject'; name the recurring person or describe the specific one-off role");
+    if (names.some(name => ["subject", "seeker", "protagonist", "figure"].includes(name))) errors.push("visual beat " + cut.index + " uses an anonymous symbolic participant; use the named cast or keep this scene people-free");
     for (const name of names) if (!castNames.has(name) && name !== characterKey) errors.push("visual beat " + cut.index + " names a recurring person missing from the cast designs");
     if (characterKey && Boolean(beat.featuredCharacterVisible) !== names.includes(characterKey)) errors.push("visual beat " + cut.index + " must list " + character + " exactly when they are visible");
     if (!characterKey && beat.featuredCharacterVisible) errors.push("visual beat " + cut.index + " cannot feature a character when no identity is configured");
@@ -1819,7 +1873,7 @@ export function validateLyricPoemPlan(plan, sectionedCuts = [], {
     priorBeats.push(beat);
   }
   const forbiddenText = normalize(JSON.stringify(plan));
-  for (const forbidden of Array.isArray(forbiddenVisuals) ? forbiddenVisuals : []) {
+  for (const forbidden of [...(Array.isArray(forbiddenVisuals) ? forbiddenVisuals : []), ...(Array.isArray(forbiddenMotifs) ? forbiddenMotifs : [])]) {
     const phrase = normalize(forbidden);
     if (phrase && forbiddenText.includes(phrase)) errors.push("visual poem plan includes a rejected image: " + forbidden);
   }

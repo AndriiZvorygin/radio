@@ -24,9 +24,13 @@
       "stones turning to dust",
       "floating glowing angel",
       "glowing body",
+      "glowing hands",
       "arbitrary magical light effect",
       "magical materialization",
       "magical disappearance",
+      "physical rain falling onto a person's eyes",
+      "literal flower or rose as a heart symbol",
+      "light leaking through cracks",
       "locked door",
       "locked front door",
       "rusted iron gate",
@@ -45,7 +49,12 @@
       "door",
       "doorway",
       "gate",
-      "angel"
+      "angel",
+      "rain",
+      "droplet",
+      "flower",
+      "rose",
+      "open palms as a symbol"
     ]
   },
   "identityLocks": [
