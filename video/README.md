@@ -3,8 +3,8 @@
 The default profile is `yiniana.json`. A profile selects the featured character,
 identity reference, identity locks, wardrobe, visual style, image editor, and
 video workflow. The planner may omit that character from any scene, or from the
-whole video. Set `character` and `identityImage` to `null` to make the video
-cast entirely song-led with no configured identity.
+whole video. `story-led.json` sets both `character` and `identityImage` to `null`
+for a first pass driven entirely by the song's imagery and cast.
 
 Both profiles use the original dense refinery's hand-drawn 2D storybook look.
 Each cut's short image prompt leads with a concrete action, uses simple natural
@@ -19,15 +19,22 @@ PYA_RADIO_VIDEO_PROFILE=world/house/radio/video/claudia.json \
   node command/run_pya_program.mjs world/house/radio/examples/yiniana-radio-video-proof.pya
 ```
 
+For a song-led plan with no fixed identity:
+
+```sh
+PYA_RADIO_VIDEO_PROFILE=world/house/radio/video/story-led.json \
+  node command/run_pya_program.mjs world/house/radio/examples/yiniana-radio-video-story.pya
+```
+
 ## Story and image workflow
 
 The planner reads the full lyric sheet, its teaching card, and the timed lyric
-cuts. It writes a beat for each cut. The current line anchors its own image;
-neighboring lines and the full song help resolve references and shape the arc.
-The plan can use a connected story, linked scenes, or a mix. It should show
-specific events and relationships, let repeated choruses develop visually, and
-make the bridge and final chorus add meaning. It does not invent a single
-anonymous lead for every line.
+cuts. It writes one image beat per cut. The current line anchors its own image;
+neighboring lines and the full song shape the progression. A connected story,
+linked scenes, and lyric-specific visual poems may be mixed. The treatment
+changes imagery when the lyric changes, develops repeated choruses, and gives
+the bridge and final chorus a clear visual turn. No single lead or setting is
+required.
 
 Each still is edited from a neutral scene canvas. The configured identity image
 is supplied only for scenes that feature that character. FIBO2 Edit Turbo makes

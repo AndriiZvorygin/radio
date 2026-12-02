@@ -34,16 +34,23 @@ stills, motion prompts, LTX clips, and the full song video with aligned karaoke
 captions. Existing completed assets are reused when a run resumes. All model
 and GPU work goes through GPU Housekeeper.
 
-The default profile is `world/house/radio/video/yiniana.json`. To select the
-alternate Claudia profile:
+The default profile is `world/house/radio/video/yiniana.json`. For the first
+song-led run with no fixed character:
+
+```sh
+PYA_RADIO_VIDEO_PROFILE=world/house/radio/video/story-led.json \
+  node world/house/radio/command/yiniana_video.mjs christian-delusion plan
+```
+
+To select Claudia instead:
 
 ```sh
 PYA_RADIO_VIDEO_PROFILE=world/house/radio/video/claudia.json \
   node world/house/radio/command/yiniana_video.mjs christian-delusion plan
 ```
 
-Set both `character` and `identityImage` to `null` in a profile to use no
-featured identity. The planner can still select a story cast from the song.
+The planner can select recurring and one-off story characters from the song;
+Yiniana and Claudia remain optional profiles for later comparisons.
 
 ## Inputs and outputs
 
