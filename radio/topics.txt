@@ -46,6 +46,7 @@ wholeness
 truth
 wisdom
 understanding
+identity
 learning
 teaching
 curiosity
@@ -93,6 +94,7 @@ sharing
 service
 devotion
 responsibility
+leadership
 commitment
 promise
 honesty
