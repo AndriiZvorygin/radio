@@ -553,6 +553,19 @@ GET /status.json?channel=night
 GET /playlist.json?channel=night
 ```
 
+To check the public page and that a channel can actually play, run the website
+smoke check from the pyash root:
+
+```sh
+node world/house/radio/command/check_radio_website.mjs
+node world/house/radio/command/check_radio_website.mjs http://127.0.0.1:8090 night
+```
+
+It checks the station page, now-playing status, a non-empty playlist and the
+first bytes from the channel's live MP3 stream. It exits non-zero when any
+check fails. The first argument may be a public or local base URL; the second
+is the channel name.
+
 ### Hearing one song, or the station
 
 The page has two ways to listen, and the listener chooses without leaving it.
