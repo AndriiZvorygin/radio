@@ -8,7 +8,7 @@ ob name text teaching_name to name radio teaching path be plus do
 ob text ".txt" to name radio teaching path be plus do
 su name radio teaching filename ob name text radio teaching path to name filename radio teaching filename be filename do
 
-su name radio song from filename of ob of radio teaching filename to name text radio song out be hymn manuscript do
+su name radio song from filename of ob of radio teaching filename with text of ob of topic to name text radio song out be hymn manuscript do
 
 ob name text radio_dir to name text radio song path be text do
 ob text "/lyrics/" to name radio song path be plus do

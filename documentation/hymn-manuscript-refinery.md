@@ -115,6 +115,7 @@ Prompt requirements:
 - no markdown/bullets/labels,
 - strong singability bias,
 - source-derived wording preferred over canned devotional vocabulary,
+- for radio songs, the exact lane name is supplied as the one-word hook hint and must appear in the fixed hook,
 - communal experiential voice preferred over command voice,
 - prefer we / our / us or shared witness over direct listener instruction,
 - negative phrasing (`not`, `never`, `cannot`, `don't`, `won't`, etc.) discouraged unless source absolutely requires it,

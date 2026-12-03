@@ -30,6 +30,7 @@ exists su name hymn hook prompt ob text quoted.text.You are writing the fixed ho
 
 Rules:
 - 4 to 8 words only.
+- When HOOK_HINT is one word, it is the song's lane name. Include that exact word in the hook phrase.
 - This exact phrase must be memorable, singable, and easy to repeat.
 - Draw wording from the source text rather than generic devotional filler.
 - Prefer present-tense realis declarative phrasing.
@@ -50,6 +51,7 @@ Goal:
 
 Instructions:
 - Generate 10 candidate hook lines.
+- When HOOK_HINT is one word, it is the song's lane name. Include that exact word in every candidate.
 
 Each hook must:
 - be 4 to 8 words long
@@ -63,6 +65,7 @@ Each hook must:
 - be declarative rather than directive unless no source-grounded declarative option works
 - avoid second-person wording such as you or your unless no source-grounded neutral or collective option works
 - if HOOK_HINT is present, use it directly, include it unchanged, or let it clearly inspire the hook wording
+- When HOOK_HINT is one word, include that exact lane name as a word in every candidate; do not use it only as a label.
 
 Prefer hooks that:
 - use concrete imagery, objects, or symbolic elements from the source
@@ -129,6 +132,7 @@ exists su name hymn hook sieve prompt ob text quoted.text.Filter the hook candid
 
 Keep a candidate only if all of these are true:
 - It is 4 to 8 words.
+- When HOOK_HINT is one word, it includes that exact lane name as a word.
 - It reads like a singable refrain line rather than prose.
 - It stays faithful to the source wording and teaching.
 - It can work as a repeated chorus anchor even if it is simple.
@@ -155,6 +159,7 @@ Prefer a candidate that:
 - sounds like a refrain line instead of prose,
 - stays faithful to the source,
 - uses HOOK_HINT directly, includes it unchanged, or is clearly inspired by it when that still works as a refrain,
+- when HOOK_HINT is one word, includes that exact lane name as a word,
 - can support repetition without sounding awkward,
 - is declarative rather than directive unless no other usable candidate works,
 - avoids second-person wording unless no similarly strong neutral or collective candidate exists.
@@ -727,6 +732,8 @@ prah
 su name hymn hook sieve from text source with text candidates to name text output be ceremony def
   su name hymn hook sieve request begin stage ob text "SOURCE TEXT:\n" to name text hymn hook sieve request be text do
   ob text of from of this to name text hymn hook sieve request be plus do
+  ob text "\n\nHOOK_HINT:\n" to name text hymn hook sieve request be plus do
+  ob text of ob of hymn hook hint to name text hymn hook sieve request be plus do
   ob text "\n\nCANDIDATES:\n" to name text hymn hook sieve request be plus do
   ob text of with of this to name text hymn hook sieve request be plus do
   ob name text hymn hook sieve request for name hymn hook sieve mind to name text hymn hook kept raw by num 0 atmost num 220 be write do
