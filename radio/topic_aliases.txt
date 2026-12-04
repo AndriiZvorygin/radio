@@ -1,0 +1,5 @@
+# Related corpus search forms, grouped under their lane.
+# Each line is: <lane> | <search form>, <search form>, ...
+# The lane's own name is always searched too.
+
+holiness | holy, holier, holiest, holily, holinesses, unholy, unholiness, sacred, sacredness, sacrednesses, sanctity, sanctities, sanctify, sanctifies, sanctified, sanctifying, sanctification, sanctifications, hallow, hallows, hallowed, hallowing, hallowedness, consecrate, consecrates, consecrated, consecrating, consecration, consecrations

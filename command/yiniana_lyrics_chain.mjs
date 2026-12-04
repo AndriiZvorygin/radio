@@ -47,6 +47,9 @@ export const LEARN_PIPELINE_TIMEOUT_MS = Number(process.env.PYA_LEARN_TIMEOUT_MS
   : 120 * 60 * 1000;
 export const DEFAULT_CARD_DEPTH = "radio";
 
+const TOPIC_ALIASES_PATH = new URL("../radio/topic_aliases.txt", import.meta.url);
+const TOPIC_ALIASES = parseTopicAliases(fs.readFileSync(TOPIC_ALIASES_PATH, "utf8"));
+
 // --------------------------------------------------------------------- paths
 
 export function slugifyTopic(topic) {
@@ -105,11 +108,31 @@ function shuffle(items, random = Math.random) {
   return list;
 }
 
+export function parseTopicAliases(text) {
+  const aliases = new Map();
+  for (const line of String(text ?? "").split("\n")) {
+    const content = line.replace(/#.*/u, "").trim();
+    if (!content) continue;
+    const separator = content.indexOf("|");
+    if (separator < 0) continue;
+    const lane = content.slice(0, separator).trim().toLowerCase();
+    if (!/^[a-z0-9]+$/u.test(lane)) continue;
+    const terms = content.slice(separator + 1)
+      .split(",")
+      .map((term) => term.trim().toLowerCase())
+      .filter((term) => /^[a-z0-9]+$/u.test(term));
+    aliases.set(lane, [...new Set(terms)]);
+  }
+  return aliases;
+}
+
 export function buildTopicPattern(topic) {
-  const text = String(topic ?? "").trim();
+  const text = String(topic ?? "").trim().toLowerCase();
   if (!text) return null;
-  const escaped = text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-  return new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, "iu");
+  const terms = [...new Set([text, ...(TOPIC_ALIASES.get(text) ?? [])])]
+    .sort((left, right) => right.length - left.length)
+    .map((term) => term.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"));
+  return new RegExp(`(?<![A-Za-z0-9])(?:${terms.join("|")})(?![A-Za-z0-9])`, "iu");
 }
 
 export async function listCorpusFiles(corpusDir) {

@@ -9,8 +9,8 @@
 #     ob text <topic> to name topic ya ob text radio to name radio_dir
 #
 # The lanes are the corpus's own vocabulary, picked by how widely a word is
-# spread across the channelings. New lanes should have at least forty sessions;
-# holiness is an explicit requested exception at 28. The order is the
+# spread across the channelings. New lanes should have at least forty sessions
+# across their configured search forms; see topic_aliases.txt. The order is the
 # programme: the heart of the material first, the wider edges after.
 
 # The heart of it.
