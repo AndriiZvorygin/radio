@@ -62,6 +62,33 @@ function jsonResponse(res, status, value) {
   res.end(body);
 }
 
+function parseByteRange(value, size) {
+  const header = String(value ?? "").trim();
+  if (!header) return { kind: "full" };
+  const match = /^bytes=(\d*)-(\d*)$/iu.exec(header);
+  // This endpoint handles one byte range. For another unit or multiple ranges,
+  // ignore the header and send the complete resource.
+  if (!match || (!match[1] && !match[2])) return { kind: "full" };
+  if (size <= 0) return { kind: "unsatisfiable" };
+
+  const total = BigInt(size);
+  if (!match[1]) {
+    const suffix = BigInt(match[2]);
+    if (suffix === 0n) return { kind: "unsatisfiable" };
+    const start = suffix >= total ? 0n : total - suffix;
+    return { kind: "range", start: Number(start), end: size - 1 };
+  }
+
+  const start = BigInt(match[1]);
+  const requestedEnd = match[2] ? BigInt(match[2]) : total - 1n;
+  if (start >= total || requestedEnd < start) return { kind: "unsatisfiable" };
+  return {
+    kind: "range",
+    start: Number(start),
+    end: Number(requestedEnd >= total ? total - 1n : requestedEnd)
+  };
+}
+
 /**
  * An IPv6 address in a url goes inside brackets, otherwise the port is read
  * as part of the address.
@@ -455,18 +482,35 @@ export function createRadioServer({ station = null, channels = [], stationName =
         jsonResponse(res, 404, { ok: false, error: "no such song" });
         return;
       }
-      res.writeHead(200, {
-        "content-type": "audio/mpeg",
-        "content-length": size,
-        "accept-ranges": "none",
-        "cache-control": "no-store",
-        "x-content-type-options": "nosniff"
-      });
-      if (req.method === "HEAD") {
+      const range = parseByteRange(req.headers.range, size);
+      if (range.kind === "unsatisfiable") {
+        res.writeHead(416, {
+          "content-range": `bytes */${size}`,
+          "accept-ranges": "bytes",
+          "content-length": 0,
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff"
+        });
         res.end();
         return;
       }
-      const body = fsSync.createReadStream(file);
+      const partial = range.kind === "range";
+      const start = partial ? range.start : 0;
+      const end = partial ? range.end : size - 1;
+      const headers = {
+        "content-type": "audio/mpeg",
+        "content-length": size === 0 ? 0 : end - start + 1,
+        "accept-ranges": "bytes",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff"
+      };
+      if (partial) headers["content-range"] = `bytes ${start}-${end}/${size}`;
+      res.writeHead(partial ? 206 : 200, headers);
+      if (req.method === "HEAD" || size === 0) {
+        res.end();
+        return;
+      }
+      const body = fsSync.createReadStream(file, { start, end });
       body.on("error", () => res.destroy());
       body.pipe(res);
       return;

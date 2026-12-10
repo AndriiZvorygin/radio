@@ -705,9 +705,25 @@ test("a listener can download the song that is playing", async () => {
   const heard = await fetch(`${base}${listed.tracks[0].listenUrl}`);
   assert.equal(heard.status, 200);
   assert.equal(heard.headers.get("content-type"), "audio/mpeg");
+  assert.equal(heard.headers.get("accept-ranges"), "bytes", "the player can request the rest of a song by byte range");
   assert.equal(heard.headers.get("content-disposition"), null, "a listened song is not offered as a download");
   const heardBody = Buffer.from(await heard.arrayBuffer());
   assert.equal(heardBody.length, body.length, "the song heard is the song downloaded");
+
+  const firstRange = await fetch(`${base}${listed.tracks[0].listenUrl}`, { headers: { Range: "bytes=128-255" } });
+  assert.equal(firstRange.status, 206, "a media player can fetch a section of the complete song");
+  assert.equal(firstRange.headers.get("content-range"), `bytes 128-255/${body.length}`);
+  assert.equal(firstRange.headers.get("content-length"), "128");
+  assert.deepEqual(Buffer.from(await firstRange.arrayBuffer()), body.subarray(128, 256));
+
+  const tailRange = await fetch(`${base}${listed.tracks[0].listenUrl}`, { headers: { Range: "bytes=-64" } });
+  assert.equal(tailRange.status, 206, "a media player can fetch the end of a song");
+  assert.equal(tailRange.headers.get("content-range"), `bytes ${body.length - 64}-${body.length - 1}/${body.length}`);
+  assert.deepEqual(Buffer.from(await tailRange.arrayBuffer()), body.subarray(-64));
+
+  const missingRange = await fetch(`${base}${listed.tracks[0].listenUrl}`, { headers: { Range: `bytes=${body.length}-` } });
+  assert.equal(missingRange.status, 416, "a range beyond the song is rejected");
+  assert.equal(missingRange.headers.get("content-range"), `bytes */${body.length}`);
 
   await new Promise((resolve) => server.close(resolve));
   station.stop();
