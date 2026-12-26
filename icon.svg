@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1e2c3d"/><stop offset="1" stop-color="#0c1420"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd27a"/><stop offset="1" stop-color="#e8952b"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="180" fill="url(#bg)"/>
+  <path d="M512 240 L512 800" stroke="#d8e1eb" stroke-width="48" stroke-linecap="round"/>
+  <path d="M400 800 L512 560 L624 800" fill="none" stroke="#d8e1eb" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="512" cy="240" r="40" fill="url(#amber)"/>
+  <path d="M330 180 A260 260 0 0 1 330 300" fill="none" stroke="url(#amber)" stroke-width="40" stroke-linecap="round"/>
+  <path d="M694 180 A260 260 0 0 0 694 300" fill="none" stroke="url(#amber)" stroke-width="40" stroke-linecap="round"/>
+  <path d="M240 120 A360 360 0 0 1 240 360" fill="none" stroke="#8fa1b5" stroke-width="36" stroke-linecap="round"/>
+  <path d="M784 120 A360 360 0 0 0 784 360" fill="none" stroke="#8fa1b5" stroke-width="36" stroke-linecap="round"/>
+</svg>

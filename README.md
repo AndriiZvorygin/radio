@@ -1,3 +1,5 @@
+![radio](icon.png)
+
 # The radio house
 
 Zvorygin Radio: the station, the songs it makes, and the words it sings them
